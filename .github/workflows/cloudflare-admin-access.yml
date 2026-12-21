@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: sertifikat-admin-access
+  group: sertifikat-cloudflare-staging
   cancel-in-progress: false
 jobs:
   configure:
@@ -80,11 +80,55 @@ jobs:
           with os.fdopen(fd,"w") as f:json.dump({"ACCESS_ISSUER":"https://"+issuer,"ACCESS_AUD":aud,"ADMIN_EMAILS":email},f)
           with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("ready=true\n")
           PY
-      - name: Configure Worker authentication without opening writes
+      - uses: actions/checkout@v4
         if: steps.access.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.access.outputs.ready == 'true'
+        with:
+          node-version: "22"
+      - name: Verify synthetic security tests
+        if: steps.access.outputs.ready == 'true'
+        run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs cloudflare/builder/builder.test.mjs
+      - name: Deploy closed Worker with secrets replacing old empty variables
+        if: steps.access.outputs.ready == 'true'
+        working-directory: cloudflare/registration
         run: |
           trap 'rm -f "$RUNNER_TEMP/solusi-admin-access.json"' EXIT
-          npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/solusi-admin-access.json" --name solusi-sertifikat-registration
+          cat > .wrangler.integrated.toml <<'EOF'
+          name = "solusi-sertifikat-registration"
+          main = "worker.mjs"
+          compatibility_date = "2026-01-01"
+          workers_dev = true
+          preview_urls = false
+          keep_vars = false
+          [vars]
+          PUBLIC_HOST = "solusi-sertifikat-registration.naufalhawari001.workers.dev"
+          REGISTRATION_ENABLED = "false"
+          CMS_WRITES_ENABLED = "false"
+          BUILDER_WRITES_ENABLED = "false"
+          R2_BUDGET_BYTES = "1073741824"
+          DAILY_REGISTRATIONS = "15"
+          MONTHLY_REGISTRATIONS = "200"
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "sertifikat-pendaftaran"
+          database_id = "ed9cb1e9-3f2d-4831-8960-89c75dfdbcdb"
+          [[d1_databases]]
+          binding = "CMS_DB"
+          database_name = "sertifikat-cms"
+          database_id = "0896659a-24cd-46ba-91b0-a4a20131aa0a"
+          [[r2_buckets]]
+          binding = "FILES"
+          bucket_name = "sertifikat-pendaftaran-private"
+          [[r2_buckets]]
+          binding = "CMS_MEDIA"
+          bucket_name = "sertifikat-cms-media-private"
+          [triggers]
+          crons = ["17 * * * *"]
+          EOF
+          npx --yes wrangler@4 deploy --config .wrangler.integrated.toml --secrets-file "$RUNNER_TEMP/solusi-admin-access.json"
       - name: Confirm anonymous admin requires sign-in and public health remains closed
         if: steps.access.outputs.ready == 'true'
         run: |
