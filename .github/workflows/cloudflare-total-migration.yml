@@ -4,7 +4,11 @@ on:
     branches: [feat/cloudflare-total-migration]
     paths:
       - ".github/workflows/cloudflare-total-migration.yml"
-      - "cloudflare/**"
+      - "cloudflare/cms/copy_snapshot.py"
+      - "cloudflare/cms/inventory.py"
+      - "cloudflare/cms/provision.py"
+      - "cloudflare/cms/migrations/**"
+      - "cloudflare/cms/test_snapshot.py"
   workflow_dispatch:
 permissions:
   contents: read
