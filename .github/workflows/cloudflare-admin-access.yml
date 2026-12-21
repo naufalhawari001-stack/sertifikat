@@ -66,7 +66,7 @@ jobs:
           app=call("/access/apps/"+app["id"])
           if app.get("name")!=name or target not in domains(app) or app.get("type")!="self_hosted" or set(app.get("allowed_idps",[]))!={provider}:raise SystemExit("Access application verification failed.")
           # Reject unexpected destinations. Only the dedicated admin path may be protected.
-          if any(d and d!=target for d in domains(app)):raise SystemExit("Unexpected Access destination.")
+          if any(d and d not in {target,target+"/*"} for d in domains(app)):raise SystemExit("Unexpected Access destination.")
           policies=call("/access/apps/"+app["id"]+"/policies")
           if len(policies)!=1:raise SystemExit("Unexpected policy count.")
           policy=policies[0]
@@ -144,7 +144,7 @@ jobs:
                   op.open(base+"/admin/cms/builder",timeout=15)
               except urllib.error.HTTPError as e:
                   location=e.headers.get("Location","")
-                  if e.code in (302,303,307,308) and urllib.parse.urlsplit(location).hostname=="spring-hill-ca5a.cloudflareaccess.com":break
+                  if e.code in (302,303,307,308) and urllib.parse.urlsplit(location).scheme=="https" and urllib.parse.urlsplit(location).hostname=="spring-hill-ca5a.cloudflareaccess.com":break
               if attempt==9:raise SystemExit("Access redirect not verified; editor remains locked.")
               time.sleep(6)
           with op.open(base+"/health",timeout=15) as r:
@@ -157,3 +157,4 @@ jobs:
 # Retry after repository secret confirmation.
 
 # Run after dedicated Access token has been configured.
+
