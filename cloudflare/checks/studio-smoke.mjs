@@ -254,6 +254,8 @@ try{
  await page.goto(origin+"/admin/cms/builder/edit?key=site&section=menu#site-menu");
  await page.locator('[data-nav-list="menu"] > .nav-edit-item').first().waitFor();
  assert.equal(await page.locator('[data-nav-list="menu"] > .nav-edit-item').count(),8);
+ assert.equal(await page.locator('[data-nav-list="menu"] > .nav-edit-item > .nav-edit-inputs:visible').count(),0);
+ assert.ok(await page.locator("#studio-nav-destinations option").count()>10);
  assert.equal(await page.locator('input[name="site_menu_json"]').evaluate(el=>JSON.parse(el.value)[1].children.length),8);
  assert.equal(await page.locator('[data-inspector="footer"]').isVisible(),false);
  assert.equal(await page.locator('[data-inspector="menu"]').isVisible(),true);
@@ -322,7 +324,7 @@ try{
  console.log("Advanced studio: animation timeline seek and draggable keyframe, grid/flex and custom breakpoint, global token, cross-page reusable variants, public CMS binding/collection and public click interaction passed");
  const sidebar=page.locator("[data-cms-sidebar]");
  const allLinks=await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href")));
- for(const name of ["Dashboard","Artikel & berita","Halaman & Site Builder","Pustaka media","Menu & navigasi","Desain & pengaturan","Statistik","Arsip migrasi","Artikel & berita"]){
+ for(const name of ["Dashboard","Artikel & berita","Halaman & Site Builder","Pustaka media","Menu & navigasi","Desain & pengaturan","Footer","Statistik","Arsip migrasi","Artikel & berita"]){
   await sidebar.getByRole("link",{name,exact:true}).click();
   await sidebar.waitFor();
   await sidebar.locator('[aria-current="page"]').getByText(name,{exact:true}).waitFor();
