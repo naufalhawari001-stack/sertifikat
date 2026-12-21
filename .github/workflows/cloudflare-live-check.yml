@@ -25,6 +25,7 @@ jobs:
         working-directory: cloudflare/checks
         run: |
           npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          timeout 180s node analytics-smoke.mjs
           timeout 180s node users-smoke.mjs
           timeout 300s node studio-smoke.mjs
   live:

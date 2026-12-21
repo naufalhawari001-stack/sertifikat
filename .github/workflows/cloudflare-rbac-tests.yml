@@ -23,5 +23,6 @@ jobs:
         working-directory: cloudflare/checks
         run: |
           npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node analytics-smoke.mjs
           node users-smoke.mjs
           node studio-smoke.mjs
