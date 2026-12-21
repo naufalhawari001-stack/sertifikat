@@ -81,3 +81,19 @@ test("design system renders safe responsive tokens and all component types, with
  const publicHTML=renderPage(p,defaultSite());assert.match(publicHTML,/--d-padding:64px;--d-mobile-padding:22px;--d-custom-bg:#111111/);assert.match(publicHTML,/split-layout/);assert.match(publicHTML,/gallery-grid/);assert.match(publicHTML,/stats-grid/);assert.match(publicHTML,/quote-panel/);assert.doesNotMatch(publicHTML,/data-studio-node=|data-studio-field=|red;position:fixed/);
  const preview=renderPage(p,defaultSite(),{preview:true});assert.match(preview,/data-studio-node="block-0"/);assert.match(preview,/data-studio-field="title"/);assert.doesNotMatch(preview,/<script/);
 });
+test("global settings start with legacy menu and footer without activating layout overrides",()=>{
+ const d=defaultSite();
+ assert.equal(d.menu.length,8);assert.equal(d.menu[1].children.length,8);assert.equal(d.footerLinks.length,8);
+ const form=new URLSearchParams({site_menu_json:JSON.stringify(d.menu),site_footer_json:JSON.stringify(d.footerLinks),override_menu:"0",override_footer:"0",override_identity:"0",token_accent:"#aa2244"});
+ const result=parseSite(form);assert.deepEqual(result.overrides,{identity:false,menu:false,footer:false});assert.equal(result.menu[1].children.length,8);
+ form.set("override_menu","1");assert.equal(parseSite(form).overrides.menu,true);
+ form.set("site_menu_json",JSON.stringify([{label:"Unsafe",href:"javascript:alert(1)"}]));assert.throws(()=>parseSite(form),/alamat tautan/);
+ form.set("site_menu_json","[]");assert.throws(()=>parseSite(form),/setidaknya satu/);
+ form.set("site_menu_json",JSON.stringify([{label:"Submenu only",href:"",children:[{label:"Page",href:"/berita"}]}]));
+ assert.equal(parseSite(form).menu[0].children[0].href,"/berita");
+});
+test("legacy home preview distinguishes unchanged public content",()=>{
+ const html=renderPage({title:"Site",hero:{},blocks:[]},defaultSite(),{preview:true,home:true,legacyHome:true});
+ assert.match(html,/Beranda website lama tetap aktif/);assert.match(html,/data-studio-node="menu"/);
+ assert.match(html,/Pendaftaran Training &amp; Ujikom/);
+});
