@@ -107,3 +107,35 @@ test("structured visual article supports nested formatting and images while enfo
   const pub=await read("/berita/artikel-visual/");assert.equal(pub.status,200);assert.match(await pub.text(),/Gambar &lt;uji&gt;/);
  }finally{db.close()}
 });
+
+test("page creation derives a safe slug from title and shows recoverable validation",async()=>{
+ const {db,post,get}=fixture();try{
+  const invalid=await post("/admin/cms/builder/create",{title:"!!!",slug:"",template:"blank"});assert.equal(invalid.status,400);const body=await invalid.text();assert.match(body,/data-cms-sidebar/);assert.match(body,/data-create-error/);assert.match(body,/value="!!!"/);
+  const created=await post("/admin/cms/builder/create",{title:"Profil & Layanan  Baru",slug:"",template:"blank"});assert.equal(created.status,303);assert.match(created.headers.get("Location"),/page%3Aprofil-layanan-baru/);
+  const conflict=await post("/admin/cms/builder/create",{title:"Profil & Layanan  Baru",slug:"Profil Layanan Baru",template:"blank"});assert.equal(conflict.status,409);assert.match(await conflict.text(),/Alamat halaman sudah dipakai/);
+  const list=await (await get("/admin/cms/builder")).text();assert.match(list,/id="page-create"/);assert.match(list,/data-page-row="draft"/);
+ }finally{db.close()}
+});
+test("computer upload keeps images private until atomic article publish; conflicts do not expose media",async()=>{
+ const {db,env,post,read}=fixture();
+ const objects=new Map();env.CMS_MEDIA={async put(k,v){objects.set(k,v);return {size:v.length}},async get(k){const v=objects.get(k);return v?{size:v.length,body:v}:null},async head(k){const v=objects.get(k);return v?{size:v.length}:null}};
+ const bytes=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
+ const upload=async(origin="https://cms.test",actor="test@example.test",data=bytes,mime="image/png")=>{
+  const url=new URL("https://cms.test/admin/cms/articles/upload"),f=new FormData();f.set("file",new Blob([data],{type:mime}),"computer.png");
+  const temp=new Request(url,{method:"POST",body:f}),body=await temp.arrayBuffer();
+  return cmsAdmin(new Request(url,{method:"POST",headers:{Origin:origin,"Content-Type":temp.headers.get("Content-Type"),"Content-Length":String(body.byteLength)},body}),env,actor,url);
+ };
+ try{
+  assert.equal((await upload("https://evil.test")).status,403);assert.equal((await upload("https://cms.test",null)).status,403);
+  assert.equal((await upload("https://cms.test","test@example.test",Buffer.from("<svg>not a safe image</svg>"))).status,415);
+  const a=await upload();assert.equal(a.status,200);const media=await a.json();assert.equal(media.state,"ready");assert.equal((await read(media.url)).status,404);
+  const base={title:"Unggah komputer",slug:"upload-komputer",revision:0,content:"Artikel",cover:media.url,excerpt:"Ringkasan",intent:"draft"};
+  const draft=await post("/admin/cms/articles/save",base);assert.equal(draft.status,303);const key=new URL(draft.headers.get("Location"),"https://cms.test").searchParams.get("key");
+  assert.equal(db.prepare("SELECT state FROM cms_builder_media WHERE id=?").get(media.id).state,"ready");
+  assert.equal((await post("/admin/cms/articles/save",{...base,key,revision:0,intent:"publish"})).status,409);
+  assert.equal((await read(media.url)).status,404);
+  assert.equal((await post("/admin/cms/articles/save",{...base,key,revision:1,intent:"publish"})).status,303);
+  assert.equal(db.prepare("SELECT state FROM cms_builder_media WHERE id=?").get(media.id).state,"published");
+  assert.equal((await read(media.url)).status,200);
+ }finally{db.close()}
+});

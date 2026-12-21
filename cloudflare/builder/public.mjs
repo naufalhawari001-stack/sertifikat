@@ -1,4 +1,4 @@
-import {canvasNews} from "./cms-data.mjs";
+import {canvasData} from "./cms-data.mjs";
 import {INTERACTION_SCRIPT} from "./interactions.mjs";
 import {defaultSite,pageKey,shouldCount,legacyRoute,validSlug,esc,safeImage,defaultPage} from "./model.mjs";
 import {articlesRoute,validDate} from "./article.mjs";
@@ -97,6 +97,6 @@ export default {async fetch(request,env){
   if(!p)return home?env.ASSETS.fetch(request):empty(404);
   const page=JSON.parse(p.published_json),slug=alias?.key?.slice(5)||key?.slice(5);
   const canonical=WEB+(home?"/":publicPath(page,slug,site.homeSlug));
-  return new Response(request.method==="HEAD"?null:renderPage(page,site,{home,canonical,news:await canvasNews(env.CMS_DB,page,site)}),{headers:htmlHeaders});
+  return new Response(request.method==="HEAD"?null:renderPage(page,site,{home,canonical,data:await canvasData(env.CMS_DB,page,site)}),{headers:htmlHeaders});
  }catch{return home||route?env.ASSETS.fetch(request):empty(503)}
 }};

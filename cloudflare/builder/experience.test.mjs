@@ -30,3 +30,10 @@ test("CMS collections use only published data, avoid reads when unnecessary and 
  const h=renderPage(page,defaultSite(),{news});assert.match(h,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);assert.ok(!h.includes("<script>alert"));assert.match(h,/href="\/berita\/public\//);assert.match(h,/Old article/);assert.equal(needsNews(parse([n("na","text")]),defaultSite()),false);
  queries=[];assert.deepEqual(await canvasNews(db,parse([n("na","text")]),defaultSite()),[]);assert.equal(queries.length,0);assert.doesNotThrow(()=>new Function(STUDIO_SCRIPT));
 });
+
+test("extended CMS record selectors and filters render only allowlisted datasets",()=>{
+ const p=parse([n("nt","text","",{binding:{text:"services.title",record:"layanan-b"}}),n("nc","collection","",{collection:{source:"promos",category:"Aktif",search:"diskon",sort:"title-asc",limit:12}}),n("nb","button","",{text:"Buka",binding:{href:"pages.href",record:"profil"}})]);
+ const data={services:[{slug:"layanan-a",title:"Layanan A"},{slug:"layanan-b",title:"Layanan terpilih"}],promos:[{slug:"z",title:"Z Promo",category:"Aktif",description:"diskon",date:"2026-01-01",href:"/promo/z/"},{slug:"a",title:"A Promo",category:"Aktif",description:"diskon",date:"2026-01-02",href:"/promo/a/"},{slug:"hide",title:"Promo lama",category:"Berakhir",description:"diskon",href:"/promo/hide/"}],pages:[{slug:"profil",href:"/halaman/profil/"}]};
+ const html=renderPage(p,defaultSite(),{data});assert.match(html,/Layanan terpilih/);assert.ok(!html.includes("Layanan A"));assert.ok(html.indexOf("A Promo")<html.indexOf("Z Promo"));assert.ok(!html.includes("Promo lama"));assert.match(html,/href="\/halaman\/profil\//);
+ const c=p.blocks[0].canvas;assert.equal(c.nodes[1].collection.limit,12);assert.equal(c.nodes[0].binding.record,"layanan-b");
+});

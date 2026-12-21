@@ -63,11 +63,11 @@ export const RICH_SCRIPT=String.raw`
     else if(commands[b.dataset.format])command(...commands[b.dataset.format]);
    });
   }
-  imageSelect.addEventListener("change",()=>{imagePreview.hidden=!imageSelect.value;if(imageSelect.value)imagePreview.src="https://www.solusi-sertifikat.com"+imageSelect.value;else imagePreview.removeAttribute("src")});
+  imageSelect.addEventListener("change",()=>{imagePreview.hidden=!imageSelect.value;if(imageSelect.value)imagePreview.src=imageUrl(imageSelect.value);else imagePreview.removeAttribute("src")});
   document.querySelector("#article-insert-image").addEventListener("click",()=>{
    const url=imageSelect.value;if(!url)return;restore();
    const figure=document.createElement("figure");figure.dataset.richImage=url;figure.contentEditable="false";
-   const img=document.createElement("img");img.src="https://www.solusi-sertifikat.com"+url;img.alt=imageAlt.value.trim();img.draggable=false;figure.append(img);
+   const img=document.createElement("img");img.src=imageUrl(url);img.alt=imageAlt.value.trim();img.draggable=false;figure.append(img);
    if(img.alt){const caption=document.createElement("figcaption");caption.textContent=img.alt;figure.append(caption)}
    const button=document.createElement("button");button.type="button";button.dataset.removeRichImage="";button.textContent="Hapus gambar";button.setAttribute("aria-label","Hapus gambar");figure.append(button);
    const selection=window.getSelection(),range=selection.getRangeAt(0);let block=range.commonAncestorContainer;

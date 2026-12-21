@@ -1,7 +1,7 @@
 import {INTERACTION_SCRIPT} from "./interactions.mjs";
 import {CANVAS_STUDIO_CSS,CANVAS_STUDIO_SCRIPT} from "./canvas-studio.mjs";
 // The inspector and preview use the same validated form model. Preview never executes page scripts.
-export const STUDIO_CSS=CANVAS_STUDIO_CSS+`
+export const STUDIO_CSS=CANVAS_STUDIO_CSS+`.ss-main:has(#studio-form){padding-inline:clamp(10px,1.5vw,25px)}.studio.focus-canvas{grid-template-columns:minmax(0,1fr) 300px}.studio.focus-canvas>.studio-layers{display:none}.studio.focus-canvas>.canvas{grid-column:1;grid-row:1}.studio.focus-canvas>.inspector{grid-column:2;grid-row:1}.free-editor details summary{padding:6px 0;cursor:pointer}.free-editor details:not([open]){background:#f8fafc}.free-editor [data-layer-search]{margin:6px 0}.studio .free-editor [data-canvas-tree]{max-height:220px}.studio .free-editor h4{font-size:14px}.studio [data-variant-canvas]{margin-top:16px;border-top:2px solid #d8e4f4;padding-top:10px}.studio [data-variant-canvas] h3{font-size:15px;margin:0 0 6px}@media(max-width:760px){.studio.focus-canvas{grid-template-columns:1fr}.studio.focus-canvas>.canvas,.studio.focus-canvas>.inspector{grid-column:1;grid-row:auto}} 
 .studio{display:grid;grid-template-columns:minmax(160px,205px) minmax(0,1fr) minmax(250px,304px);gap:12px;align-items:start;min-width:0}
 .studio>aside,.studio .inspector{min-width:0;background:#fff;border:1px solid #dce3ed;border-radius:12px;overflow:hidden}.studio-layers,.studio .inspector,.studio .canvas{position:sticky;top:132px;max-height:calc(100vh - 150px);overflow:auto}
 .layer-heading,.inspector-head{padding:13px 12px;border-bottom:1px solid #dce3ed;position:sticky;top:0;z-index:3;background:#fff}.layer-fixed{padding:9px}.ss-main .layer-fixed button[data-select-node],.ss-main .layer-row button{display:block;background:transparent;color:#30425c;border:1px solid transparent;padding:9px 8px;text-align:left;width:100%;font-size:13px;border-radius:7px;white-space:normal;overflow-wrap:anywhere}.ss-main .layer-fixed button:hover,.ss-main .layer-row button:hover{background:#edf3fc}.ss-main .layer-fixed button[aria-current=true]{background:#dceafe;color:#164b98;border-color:#b1cef6}.layer-row{display:flex;align-items:center;gap:4px;margin:3px 0;border-radius:8px}.layer-row .handle{cursor:grab;color:#8694a6;padding:4px;font-size:14px}.layer-row.dragging{opacity:.45}.layer-row.drop-target{border-top:2px solid #3478ed}.layer-row button small{display:block;font-size:10px;color:#64748b}.component-library{border-top:1px solid #dce3ed;margin-top:14px;padding-top:10px}.component-library label{font-size:12px;margin:3px 0}.ss-main .component-library select{font-size:12px;padding:8px}.component-library small{display:block;font-size:11px;color:#62738a;padding:6px 0}.ss-main #add-block{width:100%;padding:9px;font-size:13px}.global-link{display:block;padding:10px 4px;font-size:12px}
@@ -48,10 +48,11 @@ export const STUDIO_SCRIPT=String.raw`
   framePicked();canvasStudio.paint();fit();
  }
  function choose(node,scroll=false){
+  const was=selected;
   if(node==='header')node=blocks?'page':'identity';
   if(node==='footer'&&blocks){previewStatus.textContent='Footer diedit melalui Desain global';return}
   if(/^block-\d+$/.test(node)){const c=cards()[Number(node.slice(6))];if(!c)return;selected=c}else if(fixedLabels[node])selected=node;else return;
-  tab='content';paintInspector();
+  tab='content';paintInspector();if(was!==selected&&(was==='symbols'||selected==='symbols'))update();
   if(scroll&&window.innerWidth<=1080)document.querySelector('.inspector').scrollIntoView({block:'start',behavior:'smooth'});
  }
  function refresh(){
@@ -147,7 +148,7 @@ export const STUDIO_SCRIPT=String.raw`
  document.querySelector('#zoom-fit').addEventListener('click',()=>{zoom='fit';fit()});
  document.querySelector('#zoom-in').addEventListener('click',()=>{zoom=Math.min(1.25,(zoom==='fit'?Number(preview.style.width?viewport.style.width.replace('px','')/preview.style.width.replace('px',''):1):zoom)+.15);fit()});
  document.querySelector('#zoom-out').addEventListener('click',()=>{zoom=Math.max(.2,(zoom==='fit'?Number(preview.style.width?viewport.style.width.replace('px','')/preview.style.width.replace('px',''):1):zoom)-.15);fit()});
- document.querySelector('#refresh-preview').addEventListener('click',update);
+ document.querySelector('#refresh-preview').addEventListener('click',update);const focus=document.querySelector('#studio-focus');focus?.addEventListener('click',()=>{const on=form.querySelector('.studio').classList.toggle('focus-canvas');focus.setAttribute('aria-pressed',String(on));focus.textContent=on?'Tampilkan layer':'Fokus kanvas';fit()});
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy)return;const intent=e.submitter?.value||'draft';
   if(intent==='publish'&&!confirm('Terbitkan perubahan ini ke website publik? Versi terbit sebelumnya tetap tersimpan dalam riwayat.'))return;
@@ -164,5 +165,5 @@ export const STUDIO_SCRIPT=String.raw`
 })();
 `;
 export function studioCanvas(){
- return '<aside class="canvas" aria-label="Kanvas visual"><div class="canvas-head"><div class="row"><button type="button" data-device="desktop" aria-pressed="true">Desktop</button><button type="button" data-device="tablet" aria-pressed="false">Tablet</button><button type="button" data-device="phone" aria-pressed="false">Ponsel</button></div><div class="row"><button type="button" id="zoom-out" aria-label="Perkecil">−</button><button type="button" id="zoom-fit">Pas</button><button type="button" id="zoom-in" aria-label="Perbesar">+</button><button type="button" id="refresh-preview" aria-label="Perbarui preview">↻</button></div><small id="preview-status" role="status">Memuat…</small></div><div class="canvas-stage"><div class="canvas-viewport"><iframe id="studio-preview" title="Pratinjau draft" sandbox="allow-same-origin" referrerpolicy="no-referrer" data-size="desktop"></iframe></div></div><div class="canvas-foot"><span id="zoom-label"></span><span>Klik layer · klik ganda judul/teks</span></div></aside>';
+ return '<aside class="canvas" aria-label="Kanvas visual"><div class="canvas-head"><div class="row"><button type="button" data-device="desktop" aria-pressed="true">Desktop</button><button type="button" data-device="tablet" aria-pressed="false">Tablet</button><button type="button" data-device="phone" aria-pressed="false">Ponsel</button></div><div class="row"><button type="button" id="zoom-out" aria-label="Perkecil">−</button><button type="button" id="zoom-fit">Pas</button><button type="button" id="zoom-in" aria-label="Perbesar">+</button><button type="button" id="studio-focus" aria-pressed="false">Fokus kanvas</button><button type="button" id="refresh-preview" aria-label="Perbarui preview">↻</button></div><small id="preview-status" role="status">Memuat…</small></div><div class="canvas-stage"><div class="canvas-viewport"><iframe id="studio-preview" title="Pratinjau draft" sandbox="allow-same-origin" referrerpolicy="no-referrer" data-size="desktop"></iframe></div></div><div class="canvas-foot"><span id="zoom-label"></span><span>Klik layer · klik ganda judul/teks</span></div></aside>';
 }

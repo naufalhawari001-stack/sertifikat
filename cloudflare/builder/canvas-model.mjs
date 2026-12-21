@@ -34,7 +34,7 @@ export function cleanCanvas(raw,{safeImage=()=>"",safeLink=()=>"",allowInstances
   if(n.type==="collection")clean.collection=collection(n.collection);
   if(n.type==="instance"){
    if(!allowInstances||++instances>8||!SYMBOL_ID.test(n.component||"")||!SYMBOL_ID.test(n.variant||"")||!Array.isArray(n.snapshot)||n.snapshot.length<1||n.snapshot.length>12)throw Error("Instans komponen tidak valid (maksimal 8 instans/kanvas dan 12 layer/varian).");
-   clean.component=n.component;clean.variant=n.variant;clean.snapshot=cleanCanvas({nodes:n.snapshot},{safeImage,safeLink,allowInstances:false}).nodes;
+   clean.component=n.component;clean.variant=n.variant;clean.snapshotLayout=layouts(n.snapshotLayout);clean.snapshot=cleanCanvas({nodes:n.snapshot},{safeImage,safeLink,allowInstances:false}).nodes;
   }
   ids.set(clean.id,clean);
  }
@@ -53,7 +53,7 @@ export function cleanSymbols(raw,options){
  return raw.map(s=>{if(!s||!SYMBOL_ID.test(s.id||"")||used.has(s.id)||!Array.isArray(s.variants)||s.variants.length<1||s.variants.length>4)throw Error("Komponen global tidak valid.");used.add(s.id);
  const vs=new Set();return {id:s.id,name:str(s.name,80)||"Komponen",archived:s.archived===true,variants:s.variants.map(v=>{
   if(!v||!SYMBOL_ID.test(v.id||"")||vs.has(v.id)||!Array.isArray(v.nodes)||v.nodes.length<1||v.nodes.length>12)throw Error("Varian tidak valid (maksimal 12 layer).");vs.add(v.id);
-  return {id:v.id,name:str(v.name,60)||"Default",nodes:cleanCanvas({nodes:v.nodes},{...options,allowInstances:false}).nodes};
+  const c=cleanCanvas({nodes:v.nodes,height:v.height,layouts:v.layouts},{...options,allowInstances:false});return {id:v.id,name:str(v.name,60)||"Default",nodes:c.nodes,height:c.height,layouts:c.layouts};
  })};
  });
 }

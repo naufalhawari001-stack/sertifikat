@@ -4,6 +4,7 @@ import {parseDesign} from "./design.mjs";
 export const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const SITE_KEY="site";
 export const validSlug=s=>typeof s==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s)&&s.length<=80;
+export const normalizeSlug=v=>String(v??"").normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,80).replace(/-+$/,"");
 export const pageKey=s=>validSlug(s)?"page:"+s:null;
 export const validKey=k=>k===SITE_KEY||(typeof k==="string"&&k.startsWith("page:")&&validSlug(k.slice(5)));
 const str=(v,max=200)=>String(v??"").trim().slice(0,max);

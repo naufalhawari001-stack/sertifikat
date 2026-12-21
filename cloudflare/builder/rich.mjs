@@ -42,7 +42,7 @@ function runsHTML(runs){
 }
 export function richHTML(blocks,{editor=false,web=""}={}){
  return validateRich(blocks).map(b=>{
-  if(b.type==="image")return '<figure'+(editor?' data-rich-image="'+esc(b.image)+'" contenteditable="false"':'')+'><img src="'+esc(web+b.image)+'" alt="'+esc(b.alt)+'"'+(editor?' draggable="false"':' loading="lazy"')+'>'+(b.alt?'<figcaption>'+esc(b.alt)+'</figcaption>':'')+(editor?'<button type="button" data-remove-rich-image aria-label="Hapus gambar">Hapus gambar</button>':'')+'</figure>';
+  if(b.type==="image")return '<figure'+(editor?' data-rich-image="'+esc(b.image)+'" contenteditable="false"':'')+'><img src="'+esc(editor&&b.image.startsWith("/cms-media/")?"/admin/cms/builder/media/preview?id="+b.image.split("/").at(-1).split(".")[0]:web+b.image)+'" alt="'+esc(b.alt)+'"'+(editor?' draggable="false"':' loading="lazy"')+'>'+(b.alt?'<figcaption>'+esc(b.alt)+'</figcaption>':'')+(editor?'<button type="button" data-remove-rich-image aria-label="Hapus gambar">Hapus gambar</button>':'')+'</figure>';
   if(b.items)return "<"+b.type+">"+b.items.map(i=>"<li>"+(runsHTML(i)||"<br>")+"</li>").join("")+"</"+b.type+">";
   const tag=b.type==="paragraph"?"p":b.type==="quote"?"blockquote":b.type;
   return "<"+tag+">"+(runsHTML(b.runs)||"<br>")+"</"+tag+">";

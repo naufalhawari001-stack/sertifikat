@@ -12,7 +12,10 @@ for(const file of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_sna
  db.exec(readFileSync(new URL("../"+file,import.meta.url),"utf8"));
 db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',1,0,0,'verified',1); UPDATE cms_builder_settings SET paused=0; UPDATE cms_settings SET migration_verified=1,writes_paused=0");
 function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
-const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true", CMS_WRITES_ENABLED:"true",CMS_MEDIA:{},ASSETS:{fetch:()=>new Response("Not found",{status:404})}};
+const objects=new Map();
+const mediaStore={async put(key,bytes){objects.set(key,new Uint8Array(bytes));return {size:bytes.length}},async get(key){const bytes=objects.get(key);return bytes?{size:bytes.length,body:bytes}:null},async head(key){const bytes=objects.get(key);return bytes?{size:bytes.length}:null}};
+const testPNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
+const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true", CMS_WRITES_ENABLED:"true",CMS_MEDIA:mediaStore,ASSETS:{fetch:()=>new Response("Not found",{status:404})}};
 let origin;
 const server=createServer(async(req,res)=>{
  try{
@@ -34,10 +37,13 @@ try{
  const page=await browser.newPage({viewport:{width:1600,height:1000}});
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  await page.goto(origin+"/admin/cms/builder");
- await page.locator("input[name=slug]").fill("visual-test");
+ await page.locator("input[name=title]").fill("visual test");
+ assert.equal(await page.locator("input[name=slug]").inputValue(),"visual-test");
  await page.getByRole("button",{name:"Buat halaman"}).click();
  const frame=page.frameLocator("#studio-preview");
  await frame.getByRole("heading",{name:"visual test",exact:true}).waitFor({timeout:12000});
+ await page.getByRole("button",{name:"Fokus kanvas",exact:true}).click();assert.equal(await page.locator('.studio-layers').isVisible(),false);await page.locator('[data-cms-sidebar]').waitFor();await page.getByRole("button",{name:"Tampilkan layer",exact:true}).click();assert.equal(await page.locator('.studio-layers').isVisible(),true);
+
  await page.locator("input[name=title]").fill("Judul live");
  await page.locator("#add-block").click();
  await page.locator("[data-block]:not([hidden])").last().locator('input[name$="_title"]').first().fill("Blok A");
@@ -227,6 +233,17 @@ try{
  symbol=(await readSymbols())[0];assert.equal(symbol.variants.length,2);assert.equal(symbol.variants[1].name,"Varian B");
  await page.locator('[data-symbol-preview]').click();
  await frame.locator('.free-canvas').waitFor();
+ const variantEditor=page.locator('[data-variant-canvas] [data-canvas-editor]');
+ await variantEditor.locator('[data-layer-id="'+child.id+'"]').click();
+ await variantEditor.locator('[data-bind-text]').selectOption("");
+ await variantEditor.locator('[data-canvas-text]').fill("Varian B visual");
+ await frame.locator('[data-canvas-node="'+child.id+'"]').getByText("Varian B visual",{exact:true}).waitFor();
+ const variantChild=frame.locator('[data-canvas-node="'+child.id+'"]');
+ await variantChild.scrollIntoViewIfNeeded();
+ const vb=await variantChild.boundingBox();const oldVariantX=(await readSymbols())[0].variants[1].nodes.find(n=>n.id===child.id).desktop.x;
+ await page.mouse.move(vb.x+vb.width/2,vb.y+vb.height/2);await page.mouse.down();await page.mouse.move(vb.x+vb.width/2+15,vb.y+vb.height/2,{steps:5});await page.mouse.up();
+ assert.ok((await readSymbols())[0].variants[1].nodes.find(n=>n.id===child.id).desktop.x>oldVariantX,"Variant drag must update global data");
+
  await page.locator('[data-select-node="tokens"]').click();
  await page.locator('input[name="token_accent"]').fill("#aa2244");
  page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
@@ -244,7 +261,7 @@ try{
  await editor.locator('[data-insert-symbol]').selectOption(symbol.id+":"+symbol.variants[1].id);
  await editor.locator('[data-insert-symbol-btn]').click();
  const instance=(await readCanvas()).nodes[0];assert.equal(instance.type,"instance");assert.equal(instance.variant,symbol.variants[1].id);
- await frame.locator('[data-node-key="'+instance.id+'-'+child.id+'"]').getByText("instance test",{exact:true}).waitFor();
+ await frame.locator('[data-node-key="'+instance.id+'-'+child.id+'"]').getByText("Varian B visual",{exact:true}).waitFor();
  await frame.locator('[data-node-key="'+instance.id+'-'+child.id+'"] > .free-motion > .free-inner').evaluate(el=>{if(getComputedStyle(el).color!=="rgb(170, 34, 68)")throw Error("Global token was not applied")});
  await editor.locator('[data-instance-variant]').selectOption(symbol.variants[0].id);assert.equal((await readCanvas()).nodes[0].variant,symbol.variants[0].id);
  await editor.locator('[data-canvas-root]').click();
@@ -252,12 +269,22 @@ try{
  await editor.locator('[data-collection-limit]').fill("1");await editor.locator('[data-collection-limit]').press("Tab");
  await frame.locator('.free-collection').getByText("Berita publik fixture",{exact:true}).waitFor();
  assert.equal(await frame.getByText("Berita rahasia fixture",{exact:true}).count(),0);
+ db.prepare("INSERT INTO cms_documents(id,type,published_json,updated_at) VALUES('service-fixture','layanan',?,1)").run(JSON.stringify({title:"Layanan fixture",slug:{current:"layanan-fixture"},shortDesc:"Layanan konstruksi"}));
+ // Refresh editor to get the published record selector catalog. Existing page state is saved first.
+ await editor.locator('[data-collection-source]').selectOption("services");
+ await editor.locator('[data-collection-search]').fill("konstruksi");
+ await frame.locator('.free-collection').getByText("Layanan fixture",{exact:true}).waitFor();
+ await editor.locator('[data-collection-source]').selectOption("news");
+ await editor.locator('[data-collection-search]').fill("");
+ await frame.locator('.free-collection').getByText("Berita publik fixture",{exact:true}).waitFor();
+
  page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
  await page.getByText("Halaman diterbitkan",{exact:true}).waitFor();
  await page.goto(origin+"/halaman/instance-test/");
  await page.locator('.free-collection').getByText("Berita publik fixture",{exact:true}).waitFor();
  assert.equal(await page.getByText("Berita rahasia fixture",{exact:true}).count(),0);
  await page.goto(origin+"/admin/cms/builder");
+ console.log("Visual variant editor and CMS service collection passed");
  console.log("Advanced studio: animation timeline seek and draggable keyframe, grid/flex and custom breakpoint, global token, cross-page reusable variants, public CMS binding/collection and public click interaction passed");
  const sidebar=page.locator("[data-cms-sidebar]");
  const allLinks=await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href")));
@@ -280,11 +307,27 @@ try{
  await page.locator("#article-inline-alt").fill("Logo ilustrasi");
  await page.getByRole("button",{name:"Sisipkan gambar",exact:true}).click();
  await articleBody.getByRole("img",{name:"Logo ilustrasi",exact:true}).waitFor();
+ await page.locator('[data-image-upload="cover"]').setInputFiles({name:"sampul.png",mimeType:"image/png",buffer:testPNG});
+ await page.locator('[data-image-upload="cover"]').locator('..').locator('..').locator('[data-upload-status]').getByText(/Gambar terpilih/).waitFor();
+ const coverPath=await page.locator('select[name="cover"]').inputValue();
+ assert.match(coverPath,/^\/cms-media\//);
+ await page.getByRole("button",{name:"+ Gambar",exact:true}).click();
+ await page.locator('[data-image-upload="inline"]').setInputFiles({name:"isi.png",mimeType:"image/png",buffer:testPNG});
+ await page.locator('[data-image-upload="inline"]').locator('..').locator('..').locator('[data-upload-status]').getByText(/Tersimpan privat/).waitFor();
+ const inlinePath=await page.locator('#article-inline-image').inputValue();assert.match(inlinePath,/^\/cms-media\//);
+ await page.locator("#article-inline-alt").fill("Gambar komputer");
+ await page.getByRole("button",{name:"Sisipkan gambar",exact:true}).click();
+ const uploaded=articleBody.getByRole("img",{name:"Gambar komputer",exact:true});
+ await uploaded.waitFor();await uploaded.evaluate(async el=>{await el.decode();if(!el.naturalWidth)throw Error("Uploaded image unavailable")});
+ assert.equal((await fetch(origin+inlinePath)).status,404);
+ assert.equal((await fetch(origin+coverPath)).status,404);
+
  await page.getByRole("button",{name:"Pratinjau",exact:true}).click();
  const articleFrame=page.frameLocator("#article-preview");
  await articleFrame.getByRole("heading",{name:"Artikel browser",exact:true}).waitFor();
  await articleFrame.locator("strong").getByText("Isi artikel",{exact:true}).waitFor();
- assert.equal(await page.locator("#article-preview").getAttribute("sandbox"),"");
+ await articleFrame.getByRole("img",{name:"Gambar komputer",exact:true}).evaluate(async el=>{await el.decode();if(!el.naturalWidth)throw Error("Private image missing in preview")});
+ assert.equal(await page.locator("#article-preview").getAttribute("sandbox"),"allow-same-origin");
  await page.getByRole("button",{name:"Simpan draft",exact:true}).click();
  await page.getByText("Draft berhasil disimpan.",{exact:true}).waitFor();
  const articleRow=db.prepare("SELECT key,draft_json,published_json FROM cms_builder_items WHERE json_extract(draft_json,'$.route')='/berita/artikel-browser'").get();
@@ -293,12 +336,19 @@ try{
  assert.ok(savedArticle.rich.some(b=>b.runs?.some(r=>r.text==="Isi artikel"&&r.marks?.includes("bold"))));
  assert.ok(savedArticle.rich.some(b=>b.type==="image"&&b.image==="/logo-ss-long.png"&&b.alt==="Logo ilustrasi"));
  assert.equal(articleRow.published_json,null);
+ assert.equal(JSON.parse(articleRow.draft_json).hero.image,coverPath);
+ assert.ok(savedArticle.rich.some(b=>b.image===inlinePath));
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM cms_builder_media WHERE state='ready'").get().n,2);
+ assert.equal((await fetch(origin+inlinePath)).status,404);
  page.once("dialog",dialog=>dialog.accept());
  await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
  await page.getByText("Artikel berhasil diterbitkan.",{exact:true}).waitFor();
  const articlePublished=db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").get(articleRow.key);
  assert.deepEqual(JSON.parse(articlePublished.published_json).article.rich,savedArticle.rich);
  assert.equal(articlePublished.draft_json,null);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM cms_builder_media WHERE state='published'").get().n,2);
+ assert.equal((await fetch(origin+inlinePath)).status,200);assert.equal((await fetch(origin+coverPath)).status,200);
+ console.log("Article computer upload: cover and inline images, actual preview, private draft, atomic publish and public R2 serving passed");
  await page.setViewportSize({width:390,height:844});
  await sidebar.waitFor();
  await sidebar.getByRole("link",{name:"Dashboard",exact:true}).click();

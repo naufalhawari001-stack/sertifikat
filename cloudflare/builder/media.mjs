@@ -68,10 +68,10 @@ export async function mediaAdmin(request,env,actor,url,writable){
  }
  if(!writable||request.method!=="POST")return fail("Penulisan media masih dikunci.",503);
  const now=Date.now();
- if(url.pathname===BASE+"/upload"){
+ if([BASE+"/upload",BASE+"/upload-inline"].includes(url.pathname)){
   const type=request.headers.get("Content-Type")||"";if(!/^multipart\/form-data;\s*boundary=/i.test(type))return fail("Formulir tidak valid.");
   let form;try{form=await new Response(await limitedBody(request,MAX+16384),{headers:{"Content-Type":type}}).formData()}catch{return fail("Ukuran atau format unggahan tidak valid.",413)}
-  const file=form.get("file"),label=String(form.get("label")||"").trim().slice(0,120);
+  const file=form.get("file"),label=String(form.get("label")||file?.name||"").trim().slice(0,120);
   if(!label||!file||typeof file.arrayBuffer!=="function"||file.size>MAX||file.size<16)return fail("File atau nama tidak valid.",400);
   const bytes=new Uint8Array(await file.arrayBuffer()),kind=rasterType(bytes);if(!kind||file.type!==kind[0])return fail("Format gambar tidak didukung.",415);
   const [mime,ext]=kind,id=crypto.randomUUID(),day=new Date().toISOString().slice(0,10);
@@ -82,6 +82,7 @@ export async function mediaAdmin(request,env,actor,url,writable){
    if(!obj||obj.size!==bytes.length)throw Error("R2 write failed");
    await db.batch([db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=? AND state='reserved'").bind(id),db.prepare("INSERT INTO cms_audit(actor,action,document_id,created_at) VALUES(?,?,?,?)").bind(actor,"media-upload",id,now)]);
   }catch{return fail("Unggahan belum terverifikasi. Reservasi kuota dipertahankan agar aman.",503)}
+  if(url.pathname.endsWith("/upload-inline"))return Response.json({id,url:"/cms-media/"+id+"."+ext,label,state:"ready"},{headers:h});
   return go();
  }
  if(url.pathname===BASE+"/rename"||url.pathname===BASE+"/privatize"){
