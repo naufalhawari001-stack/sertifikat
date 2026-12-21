@@ -1,5 +1,6 @@
 import { requirements, identity, validatedFiles, esc, trainingSchemes, basicDocuments, relevantEvidence, MAX_FILE, MAX_TOTAL, MAX_BODY, POP } from "./validation.mjs";
 import { adminIdentity } from "./access.mjs";
+import {adminShell} from "../cms/shell.mjs";
 import { cmsAdmin } from "../cms/admin.mjs";
 
 const HOUR=3600000, DAY=24*HOUR;
@@ -96,7 +97,8 @@ form.addEventListener("submit",async e=>{e.preventDefault();if(busy||personal.di
 `;
   return html("Pendaftaran Training dan Uji Kompetensi",body,script,open);
 }
-function adminNav(){return '<p><a href="/admin">Daftar pendaftar &amp; Zero Bill Guard</a> · <a href="/admin/cms">Konten website</a></p>';}
+function adminPage(title,body){return adminShell('<h1>'+esc(title)+'</h1>'+body,{title,active:"registration",css,headers});}
+function adminNav(){return "";}
 async function admin(request,env,url){
   const actor=await adminIdentity(request,env);if(!actor)return new Response("Akses admin ditolak. Masuk melalui Cloudflare Access.",{status:403,headers});
   if(request.method==="POST"&&!sameOrigin(request))return response({error:"Permintaan tidak diizinkan."},403);
@@ -105,7 +107,7 @@ async function admin(request,env,url){
     const g=await guard(env),offset=Math.max(0,Math.min(10000,Number.parseInt(url.searchParams.get("offset")||"0",10)||0));
     const rows=await env.DB.prepare("SELECT id,nama,program,status,submitted_at FROM registrations WHERE status IN ('submitted','review','revision','verified') ORDER BY submitted_at DESC LIMIT 25 OFFSET ?").bind(offset).all();
     const mb=(g.bytes/1048576).toFixed(1),total=(g.budgetBytes/1048576).toFixed(0);
-    return html("Admin Pendaftaran",adminNav()+'<section class="card"><h2>Zero Bill Guard <span class="badge">'+(g.open?"Aktif — menerima":"Ditutup")+'</span></h2><p>Penyimpanan terpesan: '+esc(mb)+' MB. Batas aplikasi: '+esc(total)+' MB.</p><p>Pengajuan hari ini: '+esc(g.daily)+' / '+limits(env).daily+' · bulan ini: '+esc(g.monthly)+' / '+limits(env).monthly+'</p><p class="muted">Batas aplikasi bukan pemantauan tagihan seluruh akun Cloudflare.</p><form method="post" action="/admin/pause"><input type="hidden" name="pause" value="'+(g.paused===1?"0":"1")+'"><button>'+ (g.paused===1?"Buka pendaftaran (jika konfigurasi aktif)":"Tutup pendaftaran")+'</button></form></section><section class="card table"><h2>Daftar pendaftar</h2><table><thead><tr><th>Nama</th><th>Program</th><th>Status</th><th></th></tr></thead><tbody>'+rows.results.map(r=>'<tr><td>'+esc(r.nama)+'</td><td>'+esc(r.program)+'</td><td>'+esc(statusLabels[r.status])+'</td><td><a href="/admin/registrations/'+esc(r.id)+'">Detail</a></td></tr>').join("")+'</tbody></table>'+(!rows.results.length?'<p>Belum ada pendaftaran.</p>':"")+'<p class="row">'+(offset?'<a href="/admin?offset='+Math.max(0,offset-25)+'">Sebelumnya</a>':"")+(rows.results.length===25?'<a href="/admin?offset='+(offset+25)+'">Berikutnya</a>':"")+'</p></section>');
+    return adminPage("Pendaftaran",adminNav()+'<section class="card"><h2>Zero Bill Guard <span class="badge">'+(g.open?"Aktif — menerima":"Ditutup")+'</span></h2><p>Penyimpanan terpesan: '+esc(mb)+' MB. Batas aplikasi: '+esc(total)+' MB.</p><p>Pengajuan hari ini: '+esc(g.daily)+' / '+limits(env).daily+' · bulan ini: '+esc(g.monthly)+' / '+limits(env).monthly+'</p><p class="muted">Batas aplikasi bukan pemantauan tagihan seluruh akun Cloudflare.</p><form method="post" action="/admin/pause"><input type="hidden" name="pause" value="'+(g.paused===1?"0":"1")+'"><button>'+ (g.paused===1?"Buka pendaftaran (jika konfigurasi aktif)":"Tutup pendaftaran")+'</button></form></section><section class="card table"><h2>Daftar pendaftar</h2><table><thead><tr><th>Nama</th><th>Program</th><th>Status</th><th></th></tr></thead><tbody>'+rows.results.map(r=>'<tr><td>'+esc(r.nama)+'</td><td>'+esc(r.program)+'</td><td>'+esc(statusLabels[r.status])+'</td><td><a href="/admin/registrations/'+esc(r.id)+'">Detail</a></td></tr>').join("")+'</tbody></table>'+(!rows.results.length?'<p>Belum ada pendaftaran.</p>':"")+'<p class="row">'+(offset?'<a href="/admin?offset='+Math.max(0,offset-25)+'">Sebelumnya</a>':"")+(rows.results.length===25?'<a href="/admin?offset='+(offset+25)+'">Berikutnya</a>':"")+'</p></section>');
   }
   if(path==="/admin/pause"&&request.method==="POST"){
     const form=await request.formData(),value=form.get("pause");if(value!=="0"&&value!=="1")return response({error:"Invalid"},400);
@@ -133,7 +135,7 @@ async function admin(request,env,url){
   const files=await env.DB.prepare("SELECT kind,label,bytes FROM registration_files WHERE registration_id=? ORDER BY kind").bind(id).all();
   await env.DB.prepare("INSERT INTO registration_audit(registration_id,actor,action,created_at) VALUES(?,?,?,?)").bind(id,actor,"view",Date.now()).run();
   const details=[["Nomor pendaftaran",row.id],["Nama",row.nama],["NIK",row.nik],["Tempat lahir",row.tempat_lahir],["Tanggal lahir",row.tanggal_lahir],["Email",row.email],["Nomor HP/WA",row.nomor_wa],["Skema",row.scheme],["Program",row.program],["Jumlah bawahan",row.jumlah_bawahan]];
-  return html("Detail Pendaftaran",adminNav()+'<section class="card"><h2>Data peserta</h2><dl>'+details.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl><form method="post" action="/admin/registrations/'+id+'/status"><label>Status<select name="status">'+statuses.map(s=>'<option value="'+s+'"'+(s===row.status?" selected":"")+'>'+esc(statusLabels[s])+'</option>').join("")+'</select></label><button>Simpan status</button></form></section><section class="card"><h2>Dokumen privat</h2>'+files.results.map(f=>'<p><a href="/admin/registrations/'+id+'/file/'+esc(f.kind)+'">'+esc(f.label)+'</a> <span class="muted">('+Math.ceil(f.bytes/1024)+' KB)</span></p>').join("")+'</section>');
+  return adminPage("Detail pendaftaran",adminNav()+'<section class="card"><h2>Data peserta</h2><dl>'+details.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl><form method="post" action="/admin/registrations/'+id+'/status"><label>Status<select name="status">'+statuses.map(s=>'<option value="'+s+'"'+(s===row.status?" selected":"")+'>'+esc(statusLabels[s])+'</option>').join("")+'</select></label><button>Simpan status</button></form></section><section class="card"><h2>Dokumen privat</h2>'+files.results.map(f=>'<p><a href="/admin/registrations/'+id+'/file/'+esc(f.kind)+'">'+esc(f.label)+'</a> <span class="muted">('+Math.ceil(f.bytes/1024)+' KB)</span></p>').join("")+'</section>');
 }
 export default {
   async fetch(request,env){

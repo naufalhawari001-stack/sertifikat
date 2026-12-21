@@ -1,4 +1,5 @@
 import {esc,safeLink,safeColor,safeImage,defaultSite} from "./model.mjs";
+import {articleContent,newsContent,ARTICLE_PUBLIC_CSS,validDate} from "./article.mjs";
 const text=v=>esc(v).replace(/\n/g,"<br>");
 const anchor=(b,className="")=>b?.label&&safeLink(b.href)?'<a class="'+className+'" href="'+esc(safeLink(b.href))+'">'+esc(b.label)+'</a>':"";
 const image=(v,alt="")=>safeImage(v)?'<img loading="lazy" src="'+esc(safeImage(v))+'" alt="'+esc(alt)+'">':"";
@@ -15,14 +16,16 @@ function block(b){
  default:return h+p+anchor(b.button,"btn");
  }
 }
-export function renderPage(page,site=defaultSite(),{preview=false,home=false,canonical=""}={}){
+export function renderPage(page,site=defaultSite(),{preview=false,home=false,canonical="",newsList=null,query=""}={}){
  const hero=home&&site.hero?.title?site.hero:page.hero||{};
  const title=hero.title||page.title||site.brand;
  const seoTitle=page.seoTitle||page.title||site.brand;
  const description=page.description||hero.text||"";
  const ogImage=safeImage(page.ogImage)||safeImage(hero.image)||safeImage(site.logo)||"/logo-ss-long.png";
  const meta=(name,value,property=false)=>'<meta '+(property?'property':'name')+'="'+name+'" content="'+esc(value)+'">';
- const social=canonical&&!preview?'<link rel="canonical" href="'+esc(canonical)+'">'+meta("og:type","website",true)+meta("og:url",canonical,true)+meta("og:site_name",site.brand,true)+meta("og:title",page.ogTitle||seoTitle,true)+meta("og:description",page.ogDescription||description,true)+meta("og:image",new URL(ogImage,canonical).href,true)+meta("twitter:card","summary_large_image"): "";
+ const social=canonical&&!preview?'<link rel="canonical" href="'+esc(canonical)+'">'+meta("og:type",page.article?"article":"website",true)+meta("og:url",canonical,true)+meta("og:site_name",site.brand,true)+meta("og:title",page.ogTitle||seoTitle,true)+meta("og:description",page.ogDescription||description,true)+meta("og:image",new URL(ogImage,canonical).href,true)+meta("twitter:card","summary_large_image"): "";
+ const menu=(page.article||newsList)&&!site.menu?.length?[{label:"Beranda",href:"/"},{label:"Layanan",href:"/layanan/"},{label:"Berita",href:"/berita/"},{label:"Kontak",href:"/kontak/"}]:site.menu;
+ const content=page.article?articleContent(page):newsList?newsContent(newsList,query):'<section class="hero"><div class="wrap"><div><h1>'+esc(title)+'</h1><p>'+text(hero.text)+'</p>'+anchor(hero.button,"btn")+'</div>'+image(hero.image,title)+'</div></section><div class="wrap">'+(page.blocks||[]).map(b=>'<section class="section">'+block(b)+'</section>').join("")+'</div>';
  const style='--primary:'+safeColor(site.primary,"#172b52")+';--accent:'+safeColor(site.accent,"#0d7490")+';--bg:'+safeColor(site.background,"#ffffff");
- return '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(seoTitle)+' | '+esc(site.brand)+'</title>'+meta("description",description)+social+(preview?'<meta name="robots" content="noindex,nofollow">':'')+'<style>'+CSS+'</style></head><body style="'+style+'">'+(preview?'<div class="preview">Preview draft — belum dipublikasikan</div>':'')+'<header>'+(site.headerNote?'<div class="notice">'+esc(site.headerNote)+'</div>':'')+'<div class="wrap bar"><a class="brand" href="/">'+(image(site.logo,site.brand)||esc(site.brand))+'</a><nav class="nav" aria-label="Navigasi utama">'+navigation(site.menu)+'</nav></div></header><main><section class="hero"><div class="wrap"><div><h1>'+esc(title)+'</h1><p>'+text(hero.text)+'</p>'+anchor(hero.button,"btn")+'</div>'+image(hero.image,title)+'</div></section><div class="wrap">'+(page.blocks||[]).map(b=>'<section class="section">'+block(b)+'</section>').join("")+'</div></main><footer><div class="wrap"><strong>'+esc(site.brand)+'</strong><p>'+text(site.footerText)+'</p><div class="footlinks">'+(site.footerLinks||[]).map(x=>anchor(x)).join("")+'</div></div></footer>'+(preview?"":'<script src="/_ss/visit.js" defer></script>')+'</body></html>';
+ return '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(seoTitle)+' | '+esc(site.brand)+'</title>'+meta("description",description)+social+(preview?'<meta name="robots" content="noindex,nofollow">':'')+'<style>'+CSS+((page.article||newsList)?ARTICLE_PUBLIC_CSS:"")+'</style></head><body style="'+style+'">'+(preview?'<div class="preview">Preview draft — belum dipublikasikan</div>':'')+'<header>'+(site.headerNote?'<div class="notice">'+esc(site.headerNote)+'</div>':'')+'<div class="wrap bar"><a class="brand" href="/">'+(image(site.logo||((page.article||newsList)?"/logo-ss-long.png":""),site.brand)||esc(site.brand))+'</a><nav class="nav" aria-label="Navigasi utama">'+navigation(menu)+'</nav></div></header><main>'+content+'</main><footer><div class="wrap"><strong>'+esc(site.brand)+'</strong><p>'+text(site.footerText)+'</p><div class="footlinks">'+(site.footerLinks||[]).map(x=>anchor(x)).join("")+'</div></div></footer>'+(preview?"":'<script src="/_ss/visit.js" defer></script>')+'</body></html>';
 }

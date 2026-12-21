@@ -4,21 +4,21 @@ import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import {createServer} from "node:http";
 import {chromium} from "playwright-core";
-import {builderAdmin} from "../builder/admin.mjs";
+import {cmsAdmin} from "../cms/admin.mjs";
 
 const db=new DatabaseSync(":memory:");
 for(const file of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_snapshot.sql","builder/schema.sql"])
  db.exec(readFileSync(new URL("../"+file,import.meta.url),"utf8"));
-db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',1,0,0,'verified',1); UPDATE cms_builder_settings SET paused=0");
+db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',1,0,0,'verified',1); UPDATE cms_builder_settings SET paused=0; UPDATE cms_settings SET migration_verified=1,writes_paused=0");
 function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
-const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true"};
+const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true", CMS_WRITES_ENABLED:"true",CMS_MEDIA:{}};
 let origin;
 const server=createServer(async(req,res)=>{
  try{
   const parts=[];for await(const b of req)parts.push(b);
   const url=new URL(req.url,origin);
   const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==="POST"?{body:Buffer.concat(parts)}:{})});
-  const out=await builderAdmin(request,env,"test@example.test",url);
+  const out=await cmsAdmin(request,env,"test@example.test",url);
   const headers=Object.fromEntries(out.headers);
   // The registration Worker applies this before returning CMS HTML.
   if(headers["content-type"]?.includes("text/html"))headers["referrer-policy"]="same-origin";
@@ -58,6 +58,43 @@ try{
  assert.deepEqual(saved.blocks.map(b=>b.title),["Blok B","Blok A"]);
  assert.equal(saved.title,"Judul live");
  assert.equal(record.published_json,null);
+ const sidebar=page.locator("[data-cms-sidebar]");
+ const allLinks=await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href")));
+ for(const name of ["Dashboard","Artikel & berita","Halaman & Site Builder","Pustaka media","Menu & navigasi","Desain & pengaturan","Statistik","Arsip migrasi","Artikel & berita"]){
+  await sidebar.getByRole("link",{name,exact:true}).click();
+  await sidebar.waitFor();
+  await sidebar.locator('[aria-current="page"]').getByText(name,{exact:true}).waitFor();
+  assert.deepEqual(await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href"))),allLinks);
+ }
+ await page.getByRole("link",{name:"+ Tulis artikel",exact:true}).click();
+ await page.locator("input[name=title]").fill("Artikel browser");
+ assert.equal(await page.locator("input[name=slug]").inputValue(),"artikel-browser");
+ const articleBody=page.locator('textarea[name=content]');
+ await articleBody.fill("Isi artikel");
+ await articleBody.evaluate(el=>el.setSelectionRange(0,el.value.length));
+ await page.getByRole("button",{name:"Tebal",exact:true}).click();
+ assert.equal(await articleBody.inputValue(),"**Isi artikel**");
+ await page.getByRole("button",{name:"Pratinjau",exact:true}).click();
+ const articleFrame=page.frameLocator("#article-preview");
+ await articleFrame.getByRole("heading",{name:"Artikel browser",exact:true}).waitFor();
+ await articleFrame.locator("strong").getByText("Isi artikel",{exact:true}).waitFor();
+ assert.equal(await page.locator("#article-preview").getAttribute("sandbox"),"");
+ await page.getByRole("button",{name:"Simpan draft",exact:true}).click();
+ await page.getByText("Draft berhasil disimpan.",{exact:true}).waitFor();
+ const articleRow=db.prepare("SELECT key,draft_json,published_json FROM cms_builder_items WHERE json_extract(draft_json,'$.route')='/berita/artikel-browser'").get();
+ assert.equal(JSON.parse(articleRow.draft_json).article.body,"**Isi artikel**");
+ assert.equal(articleRow.published_json,null);
+ page.once("dialog",dialog=>dialog.accept());
+ await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
+ await page.getByText("Artikel berhasil diterbitkan.",{exact:true}).waitFor();
+ const articlePublished=db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").get(articleRow.key);
+ assert.equal(JSON.parse(articlePublished.published_json).article.body,"**Isi artikel**");
+ assert.equal(articlePublished.draft_json,null);
+ await page.setViewportSize({width:390,height:844});
+ await sidebar.waitFor();
+ await sidebar.getByRole("link",{name:"Dashboard",exact:true}).click();
+ await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
  assert.deepEqual(errors,[]);
+ console.log("CMS workspace: persistent navigation, article toolbar, preview, draft, publish and mobile passed");
  console.log("Visual studio: sandbox live preview, block insertion/reorder, mobile device and draft isolation passed");
 }finally{await browser?.close();server.close();db.close()}

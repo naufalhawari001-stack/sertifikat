@@ -1,4 +1,5 @@
-import {defaultSite,pageKey,shouldCount,legacyRoute,validSlug,esc} from "./model.mjs";
+import {defaultSite,pageKey,shouldCount,legacyRoute,validSlug,esc,safeImage,defaultPage} from "./model.mjs";
+import {articlesRoute,validDate} from "./article.mjs";
 import {renderPage} from "./render.mjs";
 import {serveMedia} from "./media.mjs";
 const JS=`(()=>{let last="";function visit(){if(document.visibilityState==="hidden")return;const path=location.pathname;if(last===path)return;last=path;fetch("/_ss/visit",{method:"POST",credentials:"omit",keepalive:true,cache:"no-store"}).catch(()=>{})}for(const method of ["pushState","replaceState"]){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);queueMicrotask(visit);return result}}addEventListener("popstate",visit);document.addEventListener("visibilitychange",visit);visit()})();`;
@@ -43,13 +44,32 @@ export async function builderSitemap(request,env){
   return result;
  }catch{return fallback()}
 }
+const EXT={"image/jpeg":"jpg","image/jpg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif","image/bmp":"bmp"};
+async function dynamicNews(request,env,url){
+ const db=env.CMS_DB;
+ const newer=(await db.prepare("SELECT json_extract(published_json,'$.route') route,json_extract(published_json,'$.title') title,json_extract(published_json,'$.description') description,json_extract(published_json,'$.hero.image') image,json_extract(published_json,'$.article.category') category,json_extract(published_json,'$.article.date') date,updated_at FROM cms_builder_items WHERE kind='page' AND published_json IS NOT NULL AND json_extract(published_json,'$.route') LIKE '/berita/%' ORDER BY updated_at DESC LIMIT 100").all()).results.filter(x=>articlesRoute(x.route));
+ if(!newer.length)return null; // Do not change the established public listing until a CMS article is published.
+ const old=(await db.prepare("SELECT COALESCE(json_extract(published_json,'$.slug.current'),json_extract(published_json,'$.slug')) slug,json_extract(published_json,'$.title') title,json_extract(published_json,'$.excerpt') description,json_extract(published_json,'$.category') category,json_extract(published_json,'$.publishedAt') date,json_extract(published_json,'$.mainImage.asset._ref') asset FROM cms_documents WHERE type='post' AND published_json IS NOT NULL LIMIT 100").all()).results;
+ const assets=(await db.prepare("SELECT id,mime FROM cms_assets WHERE state='ready' AND mime LIKE 'image/%' LIMIT 250").all()).results;
+ const media=new Map(assets.filter(x=>EXT[x.mime]).map(x=>[x.id,safeImage("/migrated-media/"+x.id+"."+EXT[x.mime])]));
+ const items=new Map();
+ for(const p of old)if(validSlug(p.slug))items.set("/berita/"+p.slug,{route:"/berita/"+p.slug,title:p.title||p.slug,description:p.description||"",category:p.category||"",date:String(p.date||"").slice(0,10),image:media.get(p.asset)||""});
+ for(const p of newer){const old=items.get(p.route);items.set(p.route,{route:p.route,title:p.title||old?.title||p.route,description:p.description||old?.description||"",category:p.category||old?.category||"",date:validDate(p.date)?p.date:old?.date||new Date(p.updated_at).toISOString().slice(0,10),image:safeImage(p.image)||old?.image||""})}
+ const q=(url.searchParams.get("q")||"").trim().slice(0,120),needle=q.toLowerCase();
+ const all=[...items.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(a.title).localeCompare(String(b.title))).filter(x=>!needle||[x.title,x.description,x.category].some(v=>String(v).toLowerCase().includes(needle)));
+ const s=await db.prepare("SELECT published_json FROM cms_builder_items WHERE key='site' AND published_json IS NOT NULL").first(),site=s?JSON.parse(s.published_json):defaultSite();
+ const page={...defaultPage(),title:"Berita & Artikel",description:"Informasi terbaru seputar regulasi, sertifikasi, dan dunia konstruksi."};
+ const body=request.method==="HEAD"?null:renderPage(page,site,{canonical:WEB+"/berita/",newsList:all,query:q});
+ return new Response(body,{headers:{...htmlHeaders,"Content-Security-Policy":htmlHeaders["Content-Security-Policy"].replace("form-action 'none'","form-action 'self'"),"Cache-Control":"public, max-age=0, must-revalidate"}});
+}
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
  if(path.startsWith("/cms-media/")){try{return await serveMedia(request,env)}catch{return empty(503)}}
  if(path==="/_ss/design"&&request.method==="GET"){
   try{const s=await env.CMS_DB.prepare("SELECT published_json FROM cms_builder_items WHERE key='site' AND published_json IS NOT NULL").first();
    const rows=await env.CMS_DB.prepare("SELECT json_extract(published_json,'$.route') AS route FROM cms_builder_items WHERE kind='page' AND published_json IS NOT NULL AND json_extract(published_json,'$.route')<>'' LIMIT 100").all();
-   return Response.json({site:s?JSON.parse(s.published_json):null,routes:rows.results.map(x=>legacyRoute(x.route)).filter(Boolean)},{headers:{...common,"Cache-Control":"public, max-age=30"}});
+   const routes=rows.results.map(x=>legacyRoute(x.route)).filter(Boolean);if(routes.some(articlesRoute)&&!routes.includes("/berita"))routes.push("/berita");
+   return Response.json({site:s?JSON.parse(s.published_json):null,routes},{headers:{...common,"Cache-Control":"public, max-age=30"}});
   }catch{return empty(503)}
  }
  if(path==="/_ss/visit.js"&&request.method==="GET")return new Response(JS,{headers:{...common,"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"public, max-age=3600"}});
@@ -67,7 +87,7 @@ export default {async fetch(request,env){
  if(route&&(url.searchParams.has("_rsc")||request.headers.get("RSC")==="1"))return env.ASSETS.fetch(request);
  if(!env.CMS_DB)return home||route?env.ASSETS.fetch(request):empty(503);
  try{
-  let alias=null;if(route){alias=await env.CMS_DB.prepare("SELECT key,published_json FROM cms_builder_items WHERE kind='page' AND published_json IS NOT NULL AND json_extract(published_json,'$.route')=?").bind(route).first();if(!alias)return env.ASSETS.fetch(request);}
+  let alias=null;if(route){alias=await env.CMS_DB.prepare("SELECT key,published_json FROM cms_builder_items WHERE kind='page' AND published_json IS NOT NULL AND json_extract(published_json,'$.route')=?").bind(route).first();if(!alias){if(route==="/berita"){const news=await dynamicNews(request,env,url);if(news)return news}return env.ASSETS.fetch(request);}}
   const row=await env.CMS_DB.prepare("SELECT published_json FROM cms_builder_items WHERE key='site' AND published_json IS NOT NULL").first();
   const site=row?JSON.parse(row.published_json):defaultSite(),key=pageKey(home?site.homeSlug:match?.[1]);
   if(!key&&!alias)return home||route?env.ASSETS.fetch(request):empty(404);
