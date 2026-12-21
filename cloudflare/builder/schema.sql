@@ -24,3 +24,14 @@ CREATE TABLE IF NOT EXISTS cms_builder_settings (
   analytics_enabled INTEGER NOT NULL DEFAULT 1 CHECK(analytics_enabled IN (0,1))
 );
 INSERT OR IGNORE INTO cms_builder_settings(singleton) VALUES(1);
+CREATE TABLE IF NOT EXISTS cms_builder_media (
+ id TEXT PRIMARY KEY NOT NULL,
+ ext TEXT NOT NULL CHECK(ext IN ('jpg','png','webp','gif')),
+ mime TEXT NOT NULL CHECK(mime IN ('image/jpeg','image/png','image/webp','image/gif')),
+ bytes INTEGER NOT NULL CHECK(bytes BETWEEN 16 AND 3145728),
+ label TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('reserved','ready','published')),
+ created_at INTEGER NOT NULL,
+ day TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cms_builder_legacy_route_unique ON cms_builder_items(json_extract(published_json,'$.route')) WHERE kind='page' AND published_json IS NOT NULL AND json_extract(published_json,'$.route') IS NOT NULL AND json_extract(published_json,'$.route')<>'';

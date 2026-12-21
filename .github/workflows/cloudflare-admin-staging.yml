@@ -60,6 +60,9 @@ jobs:
           [[r2_buckets]]
           binding = "FILES"
           bucket_name = "sertifikat-pendaftaran-private"
+          [[r2_buckets]]
+          binding = "CMS_MEDIA"
+          bucket_name = "sertifikat-cms-media-private"
           [triggers]
           crons = ["17 * * * *"]
           EOF
@@ -84,7 +87,7 @@ jobs:
                   print("Health attempt",i+1, "status:",getattr(exc,"code",type(exc).__name__))
                   if i==9: raise
                   time.sleep(5)
-          for path in ["/admin","/admin/cms","/admin/cms/list?type=post","/admin/cms/builder","/admin/cms/builder/analytics","/admin/cms/builder/preview?key=site","/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP"]:
+          for path in ["/admin","/admin/cms","/admin/cms/list?type=post","/admin/cms/builder","/admin/cms/builder/analytics","/admin/cms/builder/media","/admin/cms/builder/media/preview?id=12345678-1234-4123-8123-123456789abc","/admin/cms/builder/preview?key=site","/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP"]:
               try:
                   opener.open(base+path,timeout=15)
               except urllib.error.HTTPError as exc:

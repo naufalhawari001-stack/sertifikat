@@ -1,8 +1,7 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import Header from "~/components/Header"
-import Footer from "~/components/Footer"
+import CloudflareGlobalDesign from "~/components/CloudflareGlobalDesign"
 import FloatingWhatsApp from "~/components/FloatingWhatsApp"
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
@@ -19,9 +18,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
   // JIKA DI WEBSITE UTAMA: Tampilkan lengkap dengan Header & Footer
   return (
     <>
-      <Header />
-      {children}
-      <Footer />
+      <CloudflareGlobalDesign>{children}</CloudflareGlobalDesign>
       <FloatingWhatsApp />
     </>
   )

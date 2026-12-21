@@ -30,3 +30,24 @@ test("public reader uses only published data and falls back",async()=>{
  assert.equal((await publicWorker.fetch(new Request("https://site.test/halaman/draft"),{ASSETS,CMS_DB})).status,404);
  assert.ok(reads.every(s=>s.includes("published_json")&&!s.includes("draft_json")));
 });
+import {legacyRoute,safeImage} from "./model.mjs";
+import {rasterType,serveMedia} from "./media.mjs";
+test("legacy overrides only approved public paths; registration stays reserved",()=>{
+ assert.equal(legacyRoute("/kontak/"),"/kontak");assert.equal(legacyRoute("/layanan/pendirian-cv"),"/layanan/pendirian-cv");
+ for(const route of ["/admin","/pendaftaran","/_ss/design","/layanan/../admin","https://evil.test"])assert.equal(legacyRoute(route),"");
+ assert.throws(()=>parsePage(new URLSearchParams({title:"Test",route:"/pendaftaran"})));
+ assert.equal(safeImage("/logo-ss-long.png"),"/logo-ss-long.png");
+ assert.equal(safeImage("https://evil.test/x.jpg"),"");
+});
+test("media type signatures and unpublished media boundary",async()=>{
+ assert.equal(rasterType(new TextEncoder().encode("<svg><script>alert(1)</script></svg>")),null);
+ assert.deepEqual(rasterType(Uint8Array.from([255,216,255,0,0,0,0,0,0,0,0,0,0,0,255,217])),["image/jpeg","jpg"]);
+ let queried=false;const CMS_DB={prepare:s=>{assert.match(s,/state='published'/);queried=true;return {bind:()=>({first:async()=>null})}}};
+ const r=await serveMedia(new Request("https://example.test/cms-media/12345678-1234-4123-8123-123456789abc.jpg"),{CMS_DB,CMS_MEDIA:{get(){throw Error("Private object accessed")}}});assert.equal(r.status,404);assert.ok(queried);
+});
+test("published legacy alias renders and no draft data is requested",async()=>{
+ const reads=[];const page={title:"Kontak baru",route:"/kontak",description:"",hero:{},blocks:[]};
+ const CMS_DB={prepare:s=>{reads.push(s);return {first:async()=>null,bind:()=>({first:async()=>({published_json:JSON.stringify(page)})})}}};
+ const r=await publicWorker.fetch(new Request("https://site.test/kontak/"),{CMS_DB,ASSETS:{fetch:()=>new Response("legacy")}});
+ assert.equal(r.status,200);assert.match(await r.text(),/Kontak baru/);assert.ok(reads.every(s=>s.includes("published_json")&&!s.includes("draft_json")));
+});
