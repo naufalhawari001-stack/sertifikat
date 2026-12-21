@@ -8,8 +8,6 @@ import {
   FaInstagram, FaLinkedinIn, FaYoutube, FaChevronDown, FaBars, FaTimes 
 } from 'react-icons/fa';
 
-import { trainingSchemes, registrationHref } from "~/lib/training-registration";
-
 export default function Header() {
   const [currentDate, setCurrentDate] = useState("");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -118,7 +116,7 @@ export default function Header() {
             
             <span className="text-gray-400">|</span>
             
-            {/* PENDAFTARAN TRAINING DAN UJI KOMPETENSI */}
+            {/* PENDAFTARAN TRAINING & UJIKOM */}
             <div
               className="relative"
               onBlur={(event) => {
@@ -138,21 +136,11 @@ export default function Header() {
                 onClick={() => setIsTrainingMenuOpen(!isTrainingMenuOpen)}
                 className="flex items-center gap-1 px-2 py-2 text-left uppercase tracking-wide leading-tight hover:text-green-600"
               >
-                <span>Pendaftaran Training<br />dan Uji Kompetensi</span>
+                <span>PENDAFTARAN TRAINING &amp; UJIKOM</span>
                 <FaChevronDown aria-hidden="true" className={`shrink-0 text-[10px] transition-transform ${isTrainingMenuOpen ? "rotate-180" : ""}`} />
               </button>
               {isTrainingMenuOpen && (
-                <div id="training-menu-desktop" className="absolute top-full left-0 w-[340px] max-h-[70vh] overflow-y-auto bg-[#222244] shadow-2xl rounded-b-lg border-t-4 border-green-500 z-50 normal-case tracking-normal">
-                  {trainingSchemes.map((scheme) => (
-                    <div key={scheme.name} className="px-5 py-4 border-b border-gray-600/50">
-                      <span className="block text-xs font-extrabold text-[#4ade80] uppercase tracking-widest mb-2">{scheme.name}</span>
-                      {scheme.courses.map((course) => (
-                        <Link key={course} href={registrationHref(course)} onClick={() => setIsTrainingMenuOpen(false)} className="block rounded px-1 py-2 text-sm text-white hover:text-[#4ade80] focus:text-[#4ade80]">
-                          {course}
-                        </Link>
-                      ))}
-                    </div>
-                  ))}
+                <div id="training-menu-desktop" className="absolute top-full left-0 w-52 bg-[#222244] shadow-2xl rounded-b-lg border-t-4 border-green-500 z-50 normal-case tracking-normal">
                   <Link href="/pendaftaran" onClick={() => setIsTrainingMenuOpen(false)} className="block px-5 py-3 text-sm font-bold text-white hover:bg-white/10 hover:text-[#4ade80]">Pendaftaran</Link>
                 </div>
               )}
@@ -206,20 +194,10 @@ export default function Header() {
                     <Link href="/layanan" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">LAYANAN</Link>
                     <details className="group border-b border-gray-100 pb-2">
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 uppercase hover:text-green-600 [&::-webkit-details-marker]:hidden">
-                        Pendaftaran Training dan Uji Kompetensi
+                        PENDAFTARAN TRAINING &amp; UJIKOM
                         <FaChevronDown aria-hidden="true" className="shrink-0 text-xs transition-transform group-open:rotate-180" />
                       </summary>
                       <div className="mt-3 space-y-4 pl-3 border-l-2 border-green-500">
-                        {trainingSchemes.map((scheme) => (
-                          <div key={scheme.name}>
-                            <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-green-700">{scheme.name}</p>
-                            {scheme.courses.map((course) => (
-                              <Link key={course} href={registrationHref(course)} onClick={() => setIsMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-green-600">
-                                {course}
-                              </Link>
-                            ))}
-                          </div>
-                        ))}
                         <Link href="/pendaftaran" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-base font-bold text-green-700 hover:text-green-600">Pendaftaran</Link>
                       </div>
                     </details>
