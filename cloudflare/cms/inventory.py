@@ -1,0 +1,67 @@
+"""Read-only Sanity inventory. Never emits document content, identifiers, or credentials."""
+import collections
+import json
+import os
+import re
+import urllib.request
+import urllib.error
+
+MAX_EXPORT = 40 * 1024 * 1024
+MAX_DOCUMENT = 2 * 1024 * 1024
+CMS_TYPES = {"post","layanan","gallery","videoDoc","promo","dokumen","contact","client","about","home","page","settings","navigation","category","author"}
+ASSET_TYPES = {"sanity.imageAsset","sanity.fileAsset"}
+
+def inventory():
+    project, dataset, token = (os.environ.get(k,"") for k in ("SANITY_PROJECT_ID","SANITY_DATASET","SANITY_READ_TOKEN"))
+    if not all((project,dataset,token)):
+        print("Sanity inventory pending: configure SANITY_PROJECT_ID, SANITY_DATASET, SANITY_READ_TOKEN as GitHub repository secrets.")
+        return
+    if not re.fullmatch(r"[a-z0-9]{4,32}",project) or not re.fullmatch(r"[a-z0-9_-]{1,64}",dataset):
+        raise SystemExit("Invalid Sanity project or dataset identifier.")
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise urllib.error.HTTPError(req.full_url,code,"Redirect refused",headers,fp)
+    url=f"https://{project}.api.sanity.io/v2025-02-19/data/export/{dataset}"
+    request=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"User-Agent":"SolusiSertifikat-Migration/1.0"})
+    stats=collections.Counter(); known=collections.Counter(); refs=set(); assets={}; total=0; ids=set(); unknown=0
+    def traverse(x,depth=0):
+        if depth>60: raise ValueError("Nesting limit")
+        if isinstance(x,dict):
+            ref=x.get("_ref")
+            if isinstance(ref,str) and ref.startswith(("image-","file-")): refs.add(ref)
+            for v in x.values(): traverse(v,depth+1)
+        elif isinstance(x,list):
+            for v in x: traverse(v,depth+1)
+    try:
+        with urllib.request.build_opener(NoRedirect).open(request,timeout=60) as response:
+            while True:
+                line=response.readline(MAX_DOCUMENT+1)
+                if not line: break
+                total+=len(line)
+                if len(line)>MAX_DOCUMENT or total>MAX_EXPORT: raise ValueError("Export exceeds inventory safety limit; use offline export.")
+                d=json.loads(line)
+                if not isinstance(d,dict): raise ValueError("Unexpected export record")
+                ident,typ=d.get("_id"),d.get("_type")
+                if not isinstance(ident,str) or not isinstance(typ,str) or ident in ids: raise ValueError("Invalid or duplicate document")
+                ids.add(ident)
+                if typ in ASSET_TYPES:
+                    size=d.get("size")
+                    if not isinstance(size,int) or size<=0: raise ValueError("Asset size metadata missing")
+                    assets[ident]=size
+                    stats["asset_records"]+=1
+                else:
+                    state="drafts" if ident.startswith("drafts.") else "release_versions" if ident.startswith("versions.") else "published_or_system"
+                    stats[state]+=1
+                    if typ in CMS_TYPES: known[typ]+=1
+                    else: unknown+=1
+                    traverse(d)
+    except urllib.error.HTTPError as err:
+        raise SystemExit(f"Sanity export failed: HTTP {err.code}. Check read-only token.") from None
+    except (ValueError,OSError,TypeError):
+        raise SystemExit("Sanity export could not be safely inventoried. No content migrated.") from None
+    missing=len(refs-assets.keys()); size=sum(assets.values())
+    print("Inventory only; no data copied or deleted.")
+    print(json.dumps({"counts":dict(stats),"known_types":dict(known),"other_records":unknown,"json_bytes":total,"asset_bytes":size,"missing_asset_metadata":missing},sort_keys=True))
+    if missing: raise SystemExit("Asset references missing from export; migration must not proceed.")
+    if size>2*1024**3: raise SystemExit("Asset estimate exceeds initial 2 GiB CMS allocation; review quota before import.")
+if __name__=="__main__": inventory()

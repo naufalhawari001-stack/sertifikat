@@ -1,0 +1,30 @@
+name = "solusi-sertifikat-registration"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+# Deliberately closed until real bindings, private bucket, admin Access and quotas are verified.
+REGISTRATION_ENABLED = "false"
+PUBLIC_HOST = "pendaftaran.solusi-sertifikat.com"
+ACCESS_ISSUER = ""
+ACCESS_AUD = ""
+ADMIN_EMAILS = ""
+TURNSTILE_SITE_KEY = ""
+# Per-app budget, deliberately below the account-wide R2 free tier.
+R2_BUDGET_BYTES = "1073741824"
+DAILY_REGISTRATIONS = "15"
+MONTHLY_REGISTRATIONS = "200"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sertifikat-pendaftaran"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "sertifikat-pendaftaran-private"
+
+[triggers]
+crons = ["17 * * * *"]
