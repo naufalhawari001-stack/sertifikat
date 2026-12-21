@@ -105,3 +105,5 @@ jobs:
               assert json.load(r)=={"ok":True,"registrationOpen":False}
           print("Admin login redirect verified; public registration remains closed. Authenticated login still requires the approved administrator.")
           PY
+
+# Run after administrator email secret has been configured.
