@@ -75,9 +75,17 @@ jobs:
           if not re.fullmatch(r"[0-9a-fA-F]{64}",aud):raise SystemExit("Application audience missing or invalid.")
           print("Access application verified: one approved email, OTP, dedicated admin path.")
           print("::add-mask::"+aud)
+          import time
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request("https://"+issuer+"/cdn-cgi/access/certs",headers={"Accept":"application/json","User-Agent":"SolusiSertifikat-Access/1.0"})
+          with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as resp:
+              keys=[{k:j[k] for k in ("kty","kid","n","e")} for j in json.load(resp)["keys"] if j.get("kty")=="RSA"]
+          if not keys:raise SystemExit("No RSA signing keys.")
+          backup=json.dumps(dict(issuer="https://"+issuer,at=int(time.time()*1000),keys=keys))
           path=os.path.join(os.environ["RUNNER_TEMP"],"solusi-admin-access.json")
           fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
-          with os.fdopen(fd,"w") as f:json.dump({"ACCESS_ISSUER":"https://"+issuer,"ACCESS_AUD":aud,"ADMIN_EMAILS":email},f)
+          with os.fdopen(fd,"w") as f:json.dump({"ACCESS_ISSUER":"https://"+issuer,"ACCESS_AUD":aud,"ADMIN_EMAILS":email,"ACCESS_JWKS":backup},f)
           with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("ready=true\n")
           PY
       - uses: actions/checkout@v4

@@ -67,10 +67,20 @@ test("signed Access JWT permits authorized admin; wrong audience, expired, forge
   const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({keys:[jwk]}));
   try{
     const req=t=>new Request(origin+"/admin",{headers:{"Cf-Access-Jwt-Assertion":t}});
+    const {loadKeys}=await import("./access.mjs");
+    const live=globalThis.fetch;
+    globalThis.fetch=async()=>new Response("",{status:503});
+    const backup={issuer:env.ACCESS_ISSUER,at:Date.now(),keys:[jwk]};
+    const fallback=changes=>loadKeys(env.ACCESS_ISSUER,{ACCESS_JWKS:JSON.stringify({...backup,...changes})});
+    assert.equal(await fallback({at:Date.now()-86400001}),null);
+    assert.equal(await fallback({issuer:"https://other.cloudflareaccess.com"}),null);
+    assert.equal(await loadKeys(env.ACCESS_ISSUER,{}),null);
+    env.ACCESS_JWKS=JSON.stringify(backup);
     const valid=await token();assert.equal((await worker.fetch(req(valid),env)).status,200);
     assert.equal((await worker.fetch(req(await token({aud:["wrong"]})),env)).status,403);
     assert.equal((await worker.fetch(req(await token({exp:1})),env)).status,403);
     assert.equal((await worker.fetch(req(await token({email:"other@example.test"})),env)).status,403);
+    globalThis.fetch=live;assert.equal((await loadKeys(env.ACCESS_ISSUER,{})).keys[0].kid,jwk.kid);
     const cookie=(jwt,extra={})=>new Request(origin+"/admin",{headers:{Cookie:"other=x; CF_Authorization="+jwt,...extra}});
     assert.equal((await worker.fetch(cookie(valid),env)).status,200);
     assert.equal((await worker.fetch(cookie(valid,{"Cf-Access-Jwt-Assertion":"invalid"}),env)).status,403);

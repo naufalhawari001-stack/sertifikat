@@ -2,6 +2,23 @@
 const dec=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
 const parse=s=>JSON.parse(new TextDecoder().decode(dec(s)));
 let keyCache;
+export async function loadKeys(issuer,env){
+  try{
+    const r=await fetch(issuer+"/cdn-cgi/access/certs",{
+      redirect:"error",headers:{Accept:"application/json","User-Agent":"SolusiSertifikat-Access/1.0"},
+      signal:AbortSignal.timeout(4000)
+    });
+    if(!r.ok)throw Error("JWKS unavailable");
+    const {keys}=await r.json();
+    if(!Array.isArray(keys)||!keys.length)throw Error("Invalid JWKS");
+    return {issuer,keys,until:Date.now()+300000,refresh:Date.now()+10000};
+  }catch{
+    const backup=JSON.parse(env.ACCESS_JWKS||"null");
+    const age=Date.now()-backup?.at;
+    if(backup?.issuer!==issuer||!Number.isSafeInteger(backup.at)||age<0||age>=86400000||!Array.isArray(backup.keys))return null;
+    return {issuer,keys:backup.keys,until:Math.min(backup.at+86400000,Date.now()+60000),refresh:Date.now()+10000};
+  }
+}
 export async function adminIdentity(request,env,diagnostic={}) {
   try {
     diagnostic.code="A1";
@@ -26,10 +43,8 @@ export async function adminIdentity(request,env,diagnostic={}) {
     if(!Number.isFinite(claims.exp)||claims.exp<=now||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)))return null;
     diagnostic.code="A7";
     if(!keyCache||keyCache.issuer!==issuer||keyCache.until<Date.now()||(!keyCache.keys.some(k=>k.kid===head.kid)&&Date.now()>keyCache.refresh)){
-      const r=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error"});
-      if(!r.ok)return null;
-      const json=await r.json();if(!Array.isArray(json.keys))return null;
-      keyCache={issuer,keys:json.keys,until:Date.now()+300000,refresh:Date.now()+10000};
+      keyCache=await loadKeys(issuer,env);
+      if(!keyCache)return null;
     }
     diagnostic.code="A8";
     const jwk=keyCache.keys.find(k=>k.kid===head.kid&&k.kty==="RSA");if(!jwk)return null;
