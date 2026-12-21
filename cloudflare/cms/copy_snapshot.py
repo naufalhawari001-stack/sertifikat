@@ -130,8 +130,9 @@ def provision_bucket():
 def object_url(key):
     return BASE+"/r2/buckets/"+BUCKET+"/objects/"+urllib.parse.quote(key,safe="")
 def copy():
-    token=os.environ.get("SANITY_READ_TOKEN","")
+    token=os.environ.get("SANITY_READ_TOKEN","").strip()
     require(bool(token),"Authenticated Sanity token missing.")
+    require(token.isascii() and not any(c.isspace() for c in token) and not token.startswith(("SANITY_API_TOKEN=","SANITY_READ_TOKEN=","Bearer ")) and token[0] not in ('"',"'"),"Invalid Sanity token format.")
     cloud_token=os.environ.get("CLOUDFLARE_API_TOKEN","")
     require(bool(cloud_token),"Cloudflare token missing.")
     raw=request(f"https://{PROJECT}.api.sanity.io/v{VERSION}/data/export/{DATASET}",{"Authorization":"Bearer "+token},limit=MAX_JSON)

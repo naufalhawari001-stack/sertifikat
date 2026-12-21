@@ -13,6 +13,9 @@ ASSET_TYPES = {"sanity.imageAsset","sanity.fileAsset"}
 
 def inventory():
     project, dataset, token = (os.environ.get(k,"") for k in ("SANITY_PROJECT_ID","SANITY_DATASET","SANITY_READ_TOKEN"))
+    token=token.strip()
+    if token and (not token.isascii() or any(c.isspace() for c in token) or token.startswith(("SANITY_API_TOKEN=","SANITY_READ_TOKEN=","Bearer ")) or token[0] in ('"',"'")):
+        raise SystemExit("Sanity secret has invalid format: save only the token value, without variable name, quotes or whitespace.")
     if not all((project,dataset)):
         raise SystemExit("Sanity project or dataset is missing.")
     version=os.environ.get("SANITY_API_VERSION","2024-01-01")
@@ -65,7 +68,7 @@ def inventory():
         raise SystemExit(f"Sanity export failed: HTTP {err.code}. Check read-only token.") from None
     except (ValueError,OSError,TypeError) as err:
         safe_reasons=["Nesting limit","Export exceeds inventory safety limit; use offline export.","Unexpected export record","Invalid or duplicate document","Asset size metadata missing"]
-        reason=str(err) if str(err) in safe_reasons else type(err).__name__
+        reason=str(err) if str(err) in safe_reasons else ("Invalid HTTP authorization header" if "header value" in str(err).lower() else type(err).__name__)
         raise SystemExit(f"Sanity inventory stopped: {reason}. No content migrated.") from None
     missing=len(refs-assets.keys()); size=sum(assets.values())
     print("Inventory only; no data copied or deleted.")
