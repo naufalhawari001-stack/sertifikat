@@ -36,7 +36,8 @@ jobs:
       - name: Read-only Sanity inventory (counts and byte estimates only)
         working-directory: cloudflare/cms
         env:
-          SANITY_PROJECT_ID: ${{ secrets.SANITY_PROJECT_ID }}
-          SANITY_DATASET: ${{ secrets.SANITY_DATASET }}
+          SANITY_PROJECT_ID: "zf9y0slv"
+          SANITY_DATASET: "production"
+          SANITY_API_VERSION: "2024-01-01"
           SANITY_READ_TOKEN: ${{ secrets.SANITY_READ_TOKEN }}
         run: python3 inventory.py

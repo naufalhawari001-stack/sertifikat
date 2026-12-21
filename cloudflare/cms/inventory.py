@@ -13,16 +13,22 @@ ASSET_TYPES = {"sanity.imageAsset","sanity.fileAsset"}
 
 def inventory():
     project, dataset, token = (os.environ.get(k,"") for k in ("SANITY_PROJECT_ID","SANITY_DATASET","SANITY_READ_TOKEN"))
-    if not all((project,dataset,token)):
-        print("Sanity inventory pending: configure SANITY_PROJECT_ID, SANITY_DATASET, SANITY_READ_TOKEN as GitHub repository secrets.")
-        return
+    if not all((project,dataset)):
+        raise SystemExit("Sanity project or dataset is missing.")
+    version=os.environ.get("SANITY_API_VERSION","2024-01-01")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",version):
+        raise SystemExit("Invalid Sanity API version.")
+    if not token:
+        print("Public-only inventory: drafts and private records cannot be verified. Full migration requires SANITY_READ_TOKEN.")
     if not re.fullmatch(r"[a-z0-9]{4,32}",project) or not re.fullmatch(r"[a-z0-9_-]{1,64}",dataset):
         raise SystemExit("Invalid Sanity project or dataset identifier.")
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
             raise urllib.error.HTTPError(req.full_url,code,"Redirect refused",headers,fp)
-    url=f"https://{project}.api.sanity.io/v2025-02-19/data/export/{dataset}"
-    request=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"User-Agent":"SolusiSertifikat-Migration/1.0"})
+    url=f"https://{project}.api.sanity.io/v{version}/data/export/{dataset}"
+    headers={"User-Agent":"SolusiSertifikat-Migration/1.0"}
+    if token: headers["Authorization"]="Bearer "+token
+    request=urllib.request.Request(url,headers=headers)
     stats=collections.Counter(); known=collections.Counter(); refs=set(); assets={}; total=0; ids=set(); unknown=0
     def traverse(x,depth=0):
         if depth>60: raise ValueError("Nesting limit")
@@ -61,6 +67,7 @@ def inventory():
         raise SystemExit("Sanity export could not be safely inventoried. No content migrated.") from None
     missing=len(refs-assets.keys()); size=sum(assets.values())
     print("Inventory only; no data copied or deleted.")
+    print("Scope: authenticated" if token else "Scope: public-only; not a complete export")
     print(json.dumps({"counts":dict(stats),"known_types":dict(known),"other_records":unknown,"json_bytes":total,"asset_bytes":size,"missing_asset_metadata":missing},sort_keys=True))
     if missing: raise SystemExit("Asset references missing from export; migration must not proceed.")
     if size>2*1024**3: raise SystemExit("Asset estimate exceeds initial 2 GiB CMS allocation; review quota before import.")
