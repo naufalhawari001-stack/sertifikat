@@ -41,7 +41,7 @@ def sha(data):
     if isinstance(data,str): data=data.encode()
     return hashlib.sha256(data).hexdigest()
 def now(): return str(int(time.time()*1000))
-def request(url,headers=None,method="GET",body=None,limit=1_000_000,expected=None):
+def request(url,headers=None,method="GET",body=None,limit=1_000_000,expected=None,label="remote"):
     try:
         req=urllib.request.Request(url,headers={"User-Agent":"SolusiSertifikat-Migration/1.0",**(headers or {})},method=method,data=body)
         with OPENER.open(req,timeout=90) as r:
@@ -50,8 +50,8 @@ def request(url,headers=None,method="GET",body=None,limit=1_000_000,expected=Non
         raise Stop(f"Remote {method} request failed: HTTP {exc.code}. No data logged.") from None
     except (OSError,ValueError):
         raise Stop("Remote request failed safely.") from None
-    require(len(out)<=limit,"Remote response exceeds limit.")
-    if expected is not None: require(len(out)==expected,"Asset length mismatch.")
+    require(len(out)<=limit,f"{label}: response exceeds limit ({len(out)} > {limit} bytes).")
+    if expected is not None: require(len(out)==expected,f"{label}: length mismatch (received {len(out)}, expected {expected} bytes).")
     return out
 def refs(value,depth=0):
     require(depth<=60,"Excessive document nesting.")
@@ -161,12 +161,12 @@ def copy():
     uploaded=0
     for ident,(n,mime,url) in assets.items():
         key="source-"+ident
-        data=request(url,limit=n,expected=n)
+        data=request(url,{"Accept-Encoding":"identity"},limit=n,expected=n,label=f"Sanity asset {uploaded+1}")
         h=sha(data); o=object_url(key)
         if key not in prior:
             response=request(o,{**auth,"Content-Type":mime},"PUT",data,limit=1_000_000)
             require(json.loads(response).get("success") is True,"R2 upload could not be confirmed.")
-        actual=request(o,auth,limit=n,expected=n)
+        actual=request(o,{**auth,"Accept-Encoding":"identity"},limit=n,expected=n,label=f"R2 readback {uploaded+1}")
         require(sha(actual)==h,"R2 checksum verification failed.")
         sql("INSERT OR IGNORE INTO cms_assets(id,object_key,mime,bytes,sha256,state,created_at) VALUES(?,?,?,?,?,'ready',?)",(ident,key,mime,n,h,now()))
         stored=sql("SELECT object_key,mime,bytes,sha256,state FROM cms_assets WHERE id=?",(ident,))
