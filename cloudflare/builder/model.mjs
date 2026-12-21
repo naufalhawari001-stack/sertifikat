@@ -1,4 +1,5 @@
-import {cleanCanvas} from "./canvas-model.mjs";
+import {tokens,defaultTokens} from "./experience-model.mjs";
+import {cleanCanvas,cleanSymbols} from "./canvas-model.mjs";
 import {parseDesign} from "./design.mjs";
 export const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const SITE_KEY="site";
@@ -16,7 +17,7 @@ export const safeColor=(v,fallback)=>/^#[0-9a-f]{6}$/i.test(v||"")?v:fallback;
 export const safeImage=v=>typeof v==="string"&&(v==="/logo-ss-long.png"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(v)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(v))?v:"";
 const link=(f,p)=>({label:str(f.get(p+"label"),80),href:safeLink(f.get(p+"href"))});
 const links=(f,p,n)=>Array.from({length:n},(_,i)=>link(f,p+i+"_")).filter(x=>x.label&&x.href);
-export const defaultSite=()=>({brand:"Solusi Sertifikat",logo:"",primary:"#172b52",accent:"#0d7490",background:"#ffffff",headerNote:"",footerText:"Solusi Sertifikat",footerLinks:[],menu:[],homeSlug:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}}});
+export const defaultSite=()=>({brand:"Solusi Sertifikat",logo:"",primary:"#172b52",accent:"#0d7490",background:"#ffffff",headerNote:"",footerText:"Solusi Sertifikat",footerLinks:[],menu:[],tokens:defaultTokens(),symbols:[],homeSlug:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}}});
 export const defaultPage=()=>({title:"",description:"",route:"",seoTitle:"",ogTitle:"",ogDescription:"",ogImage:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}},blocks:[]});
 function hero(f){return {title:str(f.get("hero_title"),160),text:str(f.get("hero_text"),1200),image:safeImage(f.get("hero_image")),button:link(f,"hero_button_"),design:parseDesign(f,"hero_")}}
 export const MAX_BLOCKS=24;
@@ -25,7 +26,8 @@ export function parseSite(f){
  const s=defaultSite();
  const menu=Array.from({length:8},(_,i)=>({...link(f,"nav"+i+"_"),children:links(f,"nav"+i+"_child",3)})).filter(x=>x.label&&(x.href||x.children.length));
  const homeSlug=str(f.get("homeSlug"),80);
- return {...s,brand:str(f.get("brand"),100)||s.brand,logo:safeImage(f.get("logo")),primary:safeColor(f.get("primary"),s.primary),accent:safeColor(f.get("accent"),s.accent),background:safeColor(f.get("background"),s.background),headerNote:str(f.get("headerNote"),200),footerText:str(f.get("footerText"),2000),footerLinks:links(f,"foot",8),menu,hero:hero(f),homeSlug:validSlug(homeSlug)?homeSlug:""};
+ const tokenValues=Object.fromEntries(Object.keys(defaultTokens()).map(k=>[k,["radius","spacing","font"].includes(k)?(f.get("token_"+k)==null?undefined:Number(f.get("token_"+k))):f.get("token_"+k)]));
+ return {...s,tokens:tokens(tokenValues),symbols:cleanSymbols(f.get("site_symbols")||"[]",{safeImage,safeLink}),brand:str(f.get("brand"),100)||s.brand,logo:safeImage(f.get("logo")),primary:safeColor(f.get("primary"),s.primary),accent:safeColor(f.get("accent"),s.accent),background:safeColor(f.get("background"),s.background),headerNote:str(f.get("headerNote"),200),footerText:str(f.get("footerText"),2000),footerLinks:links(f,"foot",8),menu,hero:hero(f),homeSlug:validSlug(homeSlug)?homeSlug:""};
 }
 export const legacyRoute=v=>{const s=String(v??"").trim().replace(/\/$/,"");return /^\/(tentang-kami|kontak|daftar-klien|gallery|berita|layanan|promo|dokumen)$/.test(s)||/^\/(berita|layanan|promo|dokumen)\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s)&&s.length<=180?s:""};
 export function parsePage(f){

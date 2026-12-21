@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feat/cloudflare-total-migration]
-    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "cloudflare/builder/public.mjs", "cloudflare/builder/article.mjs", "cloudflare/builder/rich.mjs", "cloudflare/builder/model.mjs", "cloudflare/builder/canvas-model.mjs", "cloudflare/builder/canvas-render.mjs", "cloudflare/builder/design.mjs", "cloudflare/builder/render.mjs", "cloudflare/builder/media.mjs", "scripts/production_export.py", "components/RegistrationForm.tsx"]
+    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "cloudflare/builder/public.mjs", "cloudflare/builder/article.mjs", "cloudflare/builder/rich.mjs", "cloudflare/builder/model.mjs", "cloudflare/builder/canvas-model.mjs", "cloudflare/builder/canvas-render.mjs", "cloudflare/builder/experience-model.mjs", "cloudflare/builder/cms-data.mjs", "cloudflare/builder/interactions.mjs", "cloudflare/builder/design.mjs", "cloudflare/builder/render.mjs", "cloudflare/builder/media.mjs", "scripts/production_export.py", "components/RegistrationForm.tsx"]
 permissions:
   contents: read
 concurrency:

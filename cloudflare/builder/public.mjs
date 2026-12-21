@@ -1,8 +1,10 @@
+import {canvasNews} from "./cms-data.mjs";
+import {INTERACTION_SCRIPT} from "./interactions.mjs";
 import {defaultSite,pageKey,shouldCount,legacyRoute,validSlug,esc,safeImage,defaultPage} from "./model.mjs";
 import {articlesRoute,validDate} from "./article.mjs";
 import {renderPage} from "./render.mjs";
 import {serveMedia} from "./media.mjs";
-const JS=`(()=>{let last="";function visit(){if(document.visibilityState==="hidden")return;const path=location.pathname;if(last===path)return;last=path;fetch("/_ss/visit",{method:"POST",credentials:"omit",keepalive:true,cache:"no-store"}).catch(()=>{})}for(const method of ["pushState","replaceState"]){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);queueMicrotask(visit);return result}}addEventListener("popstate",visit);document.addEventListener("visibilitychange",visit);visit();if("IntersectionObserver" in window){const o=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){e.target.classList.add("motion-visible");o.unobserve(e.target)}},{threshold:0.15});document.querySelectorAll('.free-node[data-trigger="scroll"]').forEach(el=>o.observe(el))}})();`;
+const JS=`(()=>{${INTERACTION_SCRIPT} wireCanvasInteractions(document);let last="";function visit(){if(document.visibilityState==="hidden")return;const path=location.pathname;if(last===path)return;last=path;fetch("/_ss/visit",{method:"POST",credentials:"omit",keepalive:true,cache:"no-store"}).catch(()=>{})}for(const method of ["pushState","replaceState"]){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);queueMicrotask(visit);return result}}addEventListener("popstate",visit);document.addEventListener("visibilitychange",visit);visit();if("IntersectionObserver" in window){const o=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){e.target.classList.add("motion-visible");o.unobserve(e.target)}},{threshold:0.15});document.querySelectorAll('.free-node[data-trigger="scroll"]').forEach(el=>o.observe(el))}})();`;
 const common={"X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin"};
 const htmlHeaders={...common,"Content-Type":"text/html; charset=utf-8","Cache-Control":"public, max-age=60","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
 const empty=(status=204)=>new Response(null,{status,headers:{...common,"Cache-Control":"no-store"}});
@@ -95,6 +97,6 @@ export default {async fetch(request,env){
   if(!p)return home?env.ASSETS.fetch(request):empty(404);
   const page=JSON.parse(p.published_json),slug=alias?.key?.slice(5)||key?.slice(5);
   const canonical=WEB+(home?"/":publicPath(page,slug,site.homeSlug));
-  return new Response(request.method==="HEAD"?null:renderPage(page,site,{home,canonical}),{headers:htmlHeaders});
+  return new Response(request.method==="HEAD"?null:renderPage(page,site,{home,canonical,news:await canvasNews(env.CMS_DB,page,site)}),{headers:htmlHeaders});
  }catch{return home||route?env.ASSETS.fetch(request):empty(503)}
 }};

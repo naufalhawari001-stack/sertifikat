@@ -1,3 +1,4 @@
+import {INTERACTION_SCRIPT} from "./interactions.mjs";
 import {CANVAS_STUDIO_CSS,CANVAS_STUDIO_SCRIPT} from "./canvas-studio.mjs";
 // The inspector and preview use the same validated form model. Preview never executes page scripts.
 export const STUDIO_CSS=CANVAS_STUDIO_CSS+`
@@ -17,13 +18,13 @@ export const STUDIO_SCRIPT=String.raw`
  const blocks=document.querySelector('#studio-blocks'),layerList=document.querySelector('#studio-layers'),template=document.querySelector('#studio-block-template'),kind=document.querySelector('#component-type'),limit=24,undo=document.querySelector('#studio-undo'),redo=document.querySelector('#studio-redo');
  const labels={text:'Teks & judul',image:'Gambar',split:'Teks + gambar',cta:'Call to action',cards:'Kartu layanan',faq:'FAQ',gallery:'Galeri',stats:'Statistik',quote:'Kutipan',divider:'Pemisah',canvas:'Kanvas bebas'};
  const descriptions={text:'Paragraf dan tombol opsional',image:'Foto besar dan keterangan',split:'Dua kolom teks dan gambar',cta:'Tombol konversi',cards:'Grid 1–3 kartu',faq:'Pertanyaan dan jawaban',gallery:'Grid foto',stats:'Angka dan metrik',quote:'Testimoni atau kutipan',divider:'Garis pemisah',canvas:'Layer bebas, grup bersarang, animasi keyframe'};
- const fixedLabels={page:'Halaman & SEO',hero:'Hero / banner',identity:'Identitas / tema',menu:'Menu navigasi',footer:'Footer'};
+ const fixedLabels={page:'Halaman & SEO',hero:'Hero / banner',identity:'Identitas / tema',menu:'Menu navigasi',footer:'Footer',tokens:'Token desain global',symbols:'Pustaka komponen global'};
  let selected=form.dataset.initial||'page',tab='content',dirty=false,busy=false,timer,request,historyTimer,dragged=null,history=[],future=[],baseline='',zoom='fit';
  const cards=()=>blocks?[...blocks.querySelectorAll('[data-block]')]:[];
  const blockType=c=>c.querySelector('select[name$="_type"]').value;
  const nodeId=()=>typeof selected==="string"?selected:'block-'+cards().indexOf(selected);
  function fit(){
-  const width={desktop:1280,tablet:768,phone:390}[preview.dataset.size]||1280;
+  const width=canvasStudio.viewportWidth();
   const actual=zoom==='fit'?Math.min(1,Math.max(1,stage.clientWidth-28)/width):zoom;
   const height=Math.round(Math.max(330,Math.min(window.innerHeight*.62,820))/actual);
   preview.style.width=width+'px';preview.style.height=height+'px';preview.style.transform='scale('+actual+')';
@@ -44,7 +45,7 @@ export const STUDIO_SCRIPT=String.raw`
   }
   document.querySelector('#inspector-title').textContent=typeof selected==='string'?(fixedLabels[selected]||'Properti'):(labels[blockType(selected)]||'Komponen');
   for(const b of form.querySelectorAll('[data-select-node]'))b.setAttribute('aria-current',String(b.dataset.selectNode===nodeId()));
-  framePicked();canvasStudio.paint();
+  framePicked();canvasStudio.paint();fit();
  }
  function choose(node,scroll=false){
   if(node==='header')node=blocks?'page':'identity';
@@ -98,7 +99,7 @@ export const STUDIO_SCRIPT=String.raw`
  async function update(){
   clearTimeout(timer);request?.abort();const controller=new AbortController();request=controller;previewStatus.textContent='Memperbarui…';
   try{
-   const response=await fetch(form.dataset.preview,{method:'POST',credentials:'same-origin',body:new URLSearchParams(new FormData(form)),signal:controller.signal,redirect:'error'});
+   const response=await fetch(form.dataset.preview,{method:'POST',credentials:'same-origin',body:canvasStudio.previewBody(),signal:controller.signal,redirect:'error'});
    if(!response.ok)throw Error(await response.text());const html=await response.text();if(request!==controller)return;
    preview.srcdoc=html;previewStatus.textContent='Pratinjau draft · belum terbit';
   }catch(e){if(e.name!=='AbortError'&&request===controller)previewStatus.textContent='Preview gagal: '+String(e.message).slice(0,120)}
@@ -106,7 +107,7 @@ export const STUDIO_SCRIPT=String.raw`
  preview.addEventListener('load',()=>{
   try{
    const doc=preview.contentDocument;if(!doc)return;
-   doc.addEventListener('click',e=>{const node=e.target.closest('[data-studio-node]');if(e.target.closest('[data-canvas-node]')){e.preventDefault();return}if(node&&!e.target.closest("[contenteditable=true]")){e.preventDefault();e.stopPropagation();choose(node.dataset.studioNode)}else if(e.target.closest('a,button'))e.preventDefault()},true);
+   doc.addEventListener('click',e=>{const node=e.target.closest('[data-studio-node]');if(preview.dataset.interactionTest==='1'){if(e.target.closest('a'))e.preventDefault();return}if(e.target.closest('[data-canvas-node]')){e.preventDefault();return}if(node&&!e.target.closest("[contenteditable=true]")){e.preventDefault();e.stopPropagation();choose(node.dataset.studioNode)}else if(e.target.closest('a,button'))e.preventDefault()},true);
    doc.addEventListener('submit',e=>e.preventDefault(),true);
    doc.addEventListener('dblclick',e=>{
     const target=e.target.closest('[data-studio-field]'),node=e.target.closest('[data-studio-node]');if(!target||!node)return;
@@ -157,6 +158,7 @@ export const STUDIO_SCRIPT=String.raw`
  });
  for(const other of document.querySelectorAll('form.inline'))other.addEventListener('submit',e=>{if(dirty&&!confirm('Perubahan belum tersimpan. Lanjutkan dengan versi tersimpan?'))e.preventDefault();else dirty=false});
  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}});
+ ${INTERACTION_SCRIPT}
  ${CANVAS_STUDIO_SCRIPT}
  refresh();baseline=capture();history=[baseline];historyButtons();fit();new ResizeObserver(fit).observe(stage);window.addEventListener('resize',fit);update();
 })();
