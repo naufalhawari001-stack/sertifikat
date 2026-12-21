@@ -5,6 +5,7 @@ on:
     branches: [feat/cloudflare-total-migration]
     paths:
       - "scripts/cloudflare_static_*"
+      - "scripts/cloudflare_builder_beacon.py"
       - ".github/workflows/cloudflare-static-preview.yml"
       - "cloudflare/builder/**"
 permissions:
