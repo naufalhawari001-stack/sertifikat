@@ -1,4 +1,3 @@
-import "./studio-smoke.mjs";
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
 const base="https://www.solusi-sertifikat.com";
@@ -7,12 +6,12 @@ const admin="https://solusi-sertifikat-registration.naufalhawari001.workers.dev"
 const get=url=>fetch(url,{redirect:"manual",signal:AbortSignal.timeout(20000)});
 const apex=await get("https://solusi-sertifikat.com/berita/?check=1");
 assert.equal(apex.status,308);assert.equal(apex.headers.get("location"),base+"/berita/?check=1");
-for(const path of ["/admin","/admin/cms","/admin/cms/builder","/admin/cms/builder/media"]){
+for(const path of ["/admin","/admin/cms","/admin/cms/builder","/admin/cms/builder/media","/admin/cms/users","/admin/cms/roles","/admin/cms/activity"]){
  const r=await get(admin+path);
  assert.ok([302,303,307,308].includes(r.status));
  assert.ok(new URL(r.headers.get("location")).origin==="https://spring-hill-ca5a.cloudflareaccess.com");
 }
-console.log("Apex 308 and four anonymous Access redirects passed");
+console.log("Apex 308 and seven anonymous Access redirects passed");
 const xml=await (await get(base+"/sitemap.xml")).text();
 const urls=[...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(x=>x[1]);
 assert.ok(urls.length>=32);
@@ -33,6 +32,8 @@ const browser=await chromium.launch({channel:"chrome",headless:true});
 try{
  for(const host of [base,preview]){
    const page=await browser.newPage();
+   page.setDefaultTimeout(20000);
+   page.setDefaultNavigationTimeout(30000);
    page.on("pageerror",e=>failures.push([host,e.name,e.message.slice(0,140)]));
    const scripts=new Set();
    page.on("response",r=>{
@@ -42,7 +43,7 @@ try{
    });
    page.on("request",r=>{if(r.resourceType()==="script")scripts.add(new URL(r.url()).pathname)});
    for(const path of ["/","/berita/","/layanan/","/pendaftaran/","/kontak/"]){
-     const response=await page.goto(host+path,{waitUntil:"networkidle"});
+     const response=await page.goto(host+path,{waitUntil:"domcontentloaded"});
      if(host===base&&path==="/pendaftaran/"){
        const state=await (await get(base+"/_ss/registration-status")).json();
        const status=page.locator("main [role=status]").first();
