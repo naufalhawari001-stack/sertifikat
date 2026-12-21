@@ -6,15 +6,16 @@ export async function loadKeys(issuer,env){
   let source="network-error";
   try{
     const r=await fetch(issuer+"/cdn-cgi/access/certs",{
-      redirect:"error",headers:{Accept:"application/json","User-Agent":"SolusiSertifikat-Access/1.0"},
+      redirect:"manual",headers:{Accept:"application/json","User-Agent":"SolusiSertifikat-Access/1.0"},
       signal:AbortSignal.timeout(4000)
     });
     source="http-"+r.status;
-    if(!r.ok)throw Error("JWKS unavailable");
+    if(r.redirected||!r.ok)throw Error("JWKS unavailable");
     const {keys}=await r.json();
     if(!Array.isArray(keys)||!keys.length)throw Error("Invalid JWKS");
     return {source:"live",issuer,keys,until:Date.now()+300000,refresh:Date.now()+10000};
-  }catch{
+  }catch(err){
+    if(source==="network-error")source=err instanceof TypeError?"fetch-type":err?.name==="TimeoutError"?"timeout":"fetch-exception";
     const backup=JSON.parse(env.ACCESS_JWKS||"null");
     const age=Date.now()-backup?.at;
     if(backup?.issuer!==issuer||!Number.isSafeInteger(backup.at)||age<0||age>=86400000||!Array.isArray(backup.keys))return null;

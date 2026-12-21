@@ -99,8 +99,14 @@ jobs:
       - name: Verify synthetic security tests
         if: steps.access.outputs.ready == 'true'
         run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs cloudflare/builder/builder.test.mjs
-      - name: Verify D1 records and private R2 backup
-        run: python3 scripts/verify_editor.py
+      - name: Check verified migration without overriding editorial pause
+        run: |
+          cd cloudflare/cms
+          python3 - <<'PYTHON'
+          from copy_snapshot import sql,require
+          require(sql("SELECT migration_verified FROM cms_settings WHERE singleton=1")==[{"migration_verified":1}],"CMS not verified")
+          require(sql("SELECT state FROM cms_source_snapshot WHERE singleton=1")==[{"state":"verified"}],"Unverified snapshot")
+          PYTHON
       - name: Deploy authenticated Worker with secrets replacing old empty variables
         if: steps.access.outputs.ready == 'true'
         working-directory: cloudflare/registration
@@ -161,8 +167,3 @@ jobs:
               assert json.load(r)=={"ok":True,"registrationOpen":False}
           print("Admin login redirect verified; public registration remains closed. Authenticated login still requires the approved administrator.")
           PY
-
-
-
-      - name: Activate verified editorial settings after Access smoke check
-        run: python3 scripts/verify_editor.py --activate

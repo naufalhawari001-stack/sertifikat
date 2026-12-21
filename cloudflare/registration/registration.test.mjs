@@ -69,6 +69,8 @@ test("signed Access JWT permits authorized admin; wrong audience, expired, forge
     const req=t=>new Request(origin+"/admin",{headers:{"Cf-Access-Jwt-Assertion":t}});
     const {loadKeys}=await import("./access.mjs");
     const live=globalThis.fetch;
+    globalThis.fetch=async(url,opts)=>{assert.equal(opts.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://other.example'}})};
+    assert.equal(await loadKeys(env.ACCESS_ISSUER,{}),null);
     globalThis.fetch=async()=>new Response("",{status:503});
     const backup={issuer:env.ACCESS_ISSUER,at:Date.now(),keys:[jwk]};
     const fallback=changes=>loadKeys(env.ACCESS_ISSUER,{ACCESS_JWKS:JSON.stringify({...backup,...changes})});
