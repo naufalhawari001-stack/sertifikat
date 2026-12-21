@@ -9,7 +9,8 @@ export const COMPONENTS={
  gallery:["Galeri","Grid hingga 3 foto"],
  stats:["Statistik","Angka dan metrik"],
  quote:["Kutipan","Testimoni atau kutipan"],
- divider:["Pemisah","Garis antar bagian"]
+ divider:["Pemisah","Garis antar bagian"],
+ canvas:["Kanvas bebas","Layer bersarang, posisi bebas, keyframe animasi"]
 };
 export const TEMPLATES=[["blank","Halaman kosong"],["landing","Landing page"],["service","Halaman layanan"],["about","Profil perusahaan"]];
 export function templatePage(title,kind){
