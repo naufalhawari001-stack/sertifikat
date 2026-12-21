@@ -7,6 +7,9 @@ import pathlib
 import re
 import sys
 import time
+import tempfile
+import io
+import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -129,6 +132,48 @@ def provision_bucket():
     print("Both R2 buckets are private, Standard, and dedicated.",flush=True)
 def object_url(key):
     return BASE+"/r2/buckets/"+BUCKET+"/objects/"+urllib.parse.quote(key,safe="")
+def valid_media(data,mime):
+    m=mime.lower()
+    if m in ("image/jpeg","image/jpg"): return data.startswith(b"\xff\xd8\xff")
+    if m=="image/png": return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if m=="image/webp": return data[:4]==b"RIFF" and data[8:12]==b"WEBP"
+    if m=="image/gif": return data[:6] in (b"GIF87a",b"GIF89a")
+    if m=="image/avif": return data[4:8]==b"ftyp" and data[8:12] in (b"avif",b"avis",b"mif1")
+    if m=="image/bmp": return data.startswith(b"BM")
+    if m=="application/pdf": return b"%PDF-" in data[:1024]
+    if m in ("application/msword","application/vnd.ms-excel","application/vnd.ms-powerpoint"):
+        return data.startswith(bytes.fromhex("d0cf11e0a1b11ae1"))
+    if m.startswith("application/vnd.openxmlformats-officedocument."):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names=z.namelist()
+                return "[Content_Types].xml" in names and any(x.startswith(("word/","xl/","ppt/")) for x in names)
+        except (ValueError,zipfile.BadZipFile): return False
+    return False
+
+def fetch_media(assets,records,directory):
+    actual={}; total=0; size_mismatches=0; original_hash_mismatches=0
+    for index,(ident,(declared,mime,url)) in enumerate(assets.items(),1):
+        data=request(url,{"Accept-Encoding":"identity"},limit=MAX_FILE,label=f"Sanity asset {index}")
+        require(len(data)>0 and valid_media(data,mime),f"Sanity asset {index}: source file signature cannot be verified ({mime}).")
+        h=sha(data); actual_size=len(data)
+        meta=json.loads(records[ident][1])
+        source_hash=meta.get("sha1hash")
+        hash_diff=isinstance(source_hash,str) and re.fullmatch(r"[a-f0-9]{40}",source_hash) and hashlib.sha1(data).hexdigest()!=source_hash
+        if actual_size!=declared or hash_diff:
+            repeated=request(url,{"Accept-Encoding":"identity"},limit=MAX_FILE,label=f"Sanity asset {index} second read")
+            require(sha(repeated)==h,"Source media is unstable; stop before copying.")
+        if actual_size!=declared: size_mismatches+=1
+        if hash_diff: original_hash_mismatches+=1
+        total+=actual_size
+        require(total<=MAX_BYTES,"Actual media exceeds 2 GiB import budget.")
+        path=pathlib.Path(directory)/ident
+        path.write_bytes(data)
+        actual[ident]=(actual_size,mime,h,path)
+        if index%20==0: print(f"Preflight verified {index}/{len(assets)} source media.",flush=True)
+    print(f"Source media preflight: {total} actual bytes; {size_mismatches} size metadata differences; {original_hash_mismatches} SHA-1 metadata differences. Source metadata preserved.",flush=True)
+    return actual,total
+
 def copy():
     cloud_token=os.environ.get("CLOUDFLARE_API_TOKEN","")
     require(bool(cloud_token),"Cloudflare token missing.")
@@ -151,18 +196,22 @@ def copy():
     provision_bucket()
     reg=r2_objects(REG_BUCKET)
     prior=r2_objects(BUCKET)
-    expected={"source-"+ident:asset[0] for ident,asset in assets.items()}
+    temp=tempfile.TemporaryDirectory(prefix="sertifikat-media-")
+    actual_assets,size=fetch_media(assets,records,temp.name)
+    expected={"source-"+ident:asset[0] for ident,asset in actual_assets.items()}
     require(set(prior)<=set(expected) and all(expected[k]==v for k,v in prior.items()),"Unexpected existing CMS media; stop.")
     require(sum(reg.values())<=1024**3 and size+sum(reg.values())<=3*1024**3,"Combined storage budget exceeded.")
     if not saved:
         require(not prior,"Nonempty media bucket without matching snapshot; stop.")
         sql("INSERT INTO cms_source_snapshot(singleton,digest,document_count,asset_count,asset_bytes,state,updated_at) VALUES(1,?,?,?,?,'copying',?)",(digest,len(records),len(assets),size,now()))
+    sql("UPDATE cms_source_snapshot SET asset_bytes=?,updated_at=? WHERE singleton=1 AND digest=? AND state='copying'",(size,now(),digest))
     auth={"Authorization":"Bearer "+cloud_token}
     uploaded=0
-    for ident,(n,mime,url) in assets.items():
+    for ident,(n,mime,h,path) in actual_assets.items():
         key="source-"+ident
-        data=request(url,{"Accept-Encoding":"identity"},limit=n,expected=n,label=f"Sanity asset {uploaded+1}")
-        h=sha(data); o=object_url(key)
+        data=path.read_bytes()
+        require(sha(data)==h,"Local staged media changed.")
+        o=object_url(key)
         if key not in prior:
             response=request(o,{**auth,"Content-Type":mime},"PUT",data,limit=1_000_000)
             require(json.loads(response).get("success") is True,"R2 upload could not be confirmed.")
@@ -187,6 +236,7 @@ def copy():
         require(sql("SELECT COUNT(*) AS n FROM "+table)[0]["n"]==n,"Final database count mismatch.")
     sql("UPDATE cms_source_snapshot SET state='verified',updated_at=? WHERE singleton=1 AND digest=?",(now(),digest))
     require(sql("SELECT state FROM cms_source_snapshot WHERE singleton=1")==[{"state":"verified"}],"Snapshot verification marker missing.")
+    temp.cleanup()
     print(f"Verified private copy: {len(groups)} CMS documents; {len(records)} raw records; {len(assets)} verified media files; {size} bytes. Publication remains locked.",flush=True)
 if __name__=="__main__":
     try: copy()
