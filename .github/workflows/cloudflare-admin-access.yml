@@ -17,6 +17,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: f7d4e47cc81ad1a21981b162efa54ded
+      CLOUDFLARE_ACCESS_TOKEN: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
       SOLUSI_ADMIN_EMAIL: ${{ secrets.SOLUSI_ADMIN_EMAIL }}
       WRANGLER_SEND_METRICS: "false"
     steps:
@@ -27,15 +28,16 @@ jobs:
           import os,re,json,urllib.request,urllib.error,tempfile
           email=os.environ.get("SOLUSI_ADMIN_EMAIL","").strip().lower()
           if not email:
-              print("SOLUSI_ADMIN_EMAIL is missing; no Cloudflare changes made.")
-              raise SystemExit(0)
+              raise SystemExit("SOLUSI_ADMIN_EMAIL is missing; no Cloudflare changes made.")
           if not re.fullmatch(r"[^\s,@]+@[^\s,@]+\.[^\s,@]+",email) or len(email)>254:
               raise SystemExit("Invalid single administrator email.")
+          token=os.environ.get("CLOUDFLARE_ACCESS_TOKEN","").strip()
+          if not token: raise SystemExit("CLOUDFLARE_ACCESS_TOKEN is missing; no Cloudflare changes made.")
           base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]
           target="solusi-sertifikat-registration.naufalhawari001.workers.dev/admin"
           name="Solusi Sertifikat Admin CMS"
           def call(path,method="GET",body=None):
-              req=urllib.request.Request(base+path,method=method,data=json.dumps(body).encode() if body is not None else None,headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"],"Content-Type":"application/json"})
+              req=urllib.request.Request(base+path,method=method,data=json.dumps(body).encode() if body is not None else None,headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
               try:
                   with urllib.request.urlopen(req,timeout=30) as r:data=json.load(r)
               except urllib.error.HTTPError as e:
