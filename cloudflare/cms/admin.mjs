@@ -1,3 +1,4 @@
+import {compose,composeForm} from "./editor.mjs";
 import {TYPES,knownType,validId,editableDraft} from "./model.mjs";
 import {builderAdmin} from "../builder/admin.mjs";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -18,6 +19,7 @@ export async function cmsAdmin(request,env,actor,url){
   const guard=await db.prepare("SELECT writes_paused,migration_verified FROM cms_settings WHERE singleton=1").first();
   const writable=env.CMS_WRITES_ENABLED==="true"&&guard?.writes_paused===0&&guard?.migration_verified===1;
   if(request.method==="POST"&&request.headers.get("Origin")!==url.origin)return text("Permintaan tidak diizinkan.",403);
+  if(path==="/admin/cms/compose"&&request.method==="POST")return writable?compose(request,env,actor):text("Editor dikunci.",403);
   if(path==="/admin/cms"&&request.method==="GET"){
     const totals=await db.prepare("SELECT type,COUNT(*) AS count FROM cms_documents GROUP BY type").all();
     const n=Object.fromEntries(totals.results.map(x=>[x.type,x.count]));
@@ -27,12 +29,12 @@ export async function cmsAdmin(request,env,actor,url){
     const type=url.searchParams.get("type");if(!knownType(type))return text("Jenis konten tidak valid.",400);
     const offset=Math.min(10000,Math.max(0,Number.parseInt(url.searchParams.get("offset")||"0",10)||0));
     const rows=await db.prepare("SELECT id,published_json,draft_json FROM cms_documents WHERE type=? ORDER BY updated_at DESC,id LIMIT 25 OFFSET ?").bind(type,offset).all();
-    return html('<h1>'+esc(TYPES[type][0])+'</h1><section><ul>'+rows.results.map(r=>'<li><a href="/admin/cms/edit?id='+encodeURIComponent(r.id)+'">'+esc(title(r))+'</a> — '+(r.draft_json?"Draft":"Terbit")+'</li>').join("")+'</ul>'+(!rows.results.length?'<p>Belum ada konten.</p>':'')+(offset?'<a href="?type='+type+'&amp;offset='+Math.max(0,offset-25)+'">Sebelumnya</a> ':'')+(rows.results.length===25?'<a href="?type='+type+'&amp;offset='+(offset+25)+'">Berikutnya</a>':'')+'</section>');
+    return html('<h1>'+esc(TYPES[type][0])+'</h1>'+(writable?composeForm(type):'')+'<section><ul>'+rows.results.map(r=>'<li><a href="/admin/cms/edit?id='+encodeURIComponent(r.id)+'">'+esc(title(r))+'</a> — '+(r.draft_json?"Draft":"Terbit")+'</li>').join("")+'</ul>'+(!rows.results.length?'<p>Belum ada konten.</p>':'')+(offset?'<a href="?type='+type+'&amp;offset='+Math.max(0,offset-25)+'">Sebelumnya</a> ':'')+(rows.results.length===25?'<a href="?type='+type+'&amp;offset='+(offset+25)+'">Berikutnya</a>':'')+'</section>');
   }
   if(path==="/admin/cms/edit"&&request.method==="GET"){
     const id=url.searchParams.get("id");if(!validId(id))return text("Tidak ditemukan.",404);
     const row=await db.prepare("SELECT * FROM cms_documents WHERE id=?").bind(id).first();if(!row)return text("Tidak ditemukan.",404);
-    return html('<h1>'+esc(title(row))+'</h1><section><p>Editor teknis draft (publikasi belum diaktifkan). Format Portable Text dan referensi aset dipertahankan.</p><form method="post" action="/admin/cms/draft"><input type="hidden" name="id" value="'+esc(id)+'"><input type="hidden" name="revision" value="'+row.revision+'"><label>Isi konten<textarea name="body" rows="20" required '+(!writable?"readonly":"")+'>'+esc(JSON.stringify(JSON.parse(row.draft_json||row.published_json),null,2))+'</textarea></label><button '+(!writable?"disabled":"")+'>Simpan draft</button></form></section>');
+    return html('<h1>'+esc(title(row))+'</h1>'+(writable?composeForm(row.type,id):'')+'<section><p>Editor arsip teknis. Publikasi halaman dilakukan melalui Site Builder. Format Portable Text dan referensi aset dipertahankan.</p><form method="post" action="/admin/cms/draft"><input type="hidden" name="id" value="'+esc(id)+'"><input type="hidden" name="revision" value="'+row.revision+'"><label>Isi konten<textarea name="body" rows="20" required '+(!writable?"readonly":"")+'>'+esc(JSON.stringify(JSON.parse(row.draft_json||row.published_json),null,2))+'</textarea></label><button '+(!writable?"disabled":"")+'>Simpan draft</button></form></section>');
   }
   if(path==="/admin/cms/draft"&&request.method==="POST"){
     if(!writable)return text("Penulisan CMS masih dikunci.",503);
@@ -50,3 +52,4 @@ export async function cmsAdmin(request,env,actor,url){
   }
   return text("Tidak ditemukan.",404);
 }
+

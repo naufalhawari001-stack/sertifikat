@@ -98,7 +98,7 @@ jobs:
           node-version: "22"
       - name: Verify synthetic security tests
         if: steps.access.outputs.ready == 'true'
-        run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs cloudflare/builder/builder.test.mjs
+        run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
       - name: Check verified migration without overriding editorial pause
         run: |
           cd cloudflare/cms

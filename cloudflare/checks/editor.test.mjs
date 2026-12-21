@@ -34,5 +34,25 @@ test("editorial lifecycle, pause, stale revisions and draft isolation",async()=>
  assert.equal(await post("unpublish",{key,revision:4}),303);
  assert.equal((await read()).status,404);
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cms_audit").get().n,5);
+ db.exec("UPDATE cms_settings SET migration_verified=1,writes_paused=0");
+ const createNews=async()=>{
+   const body=new URLSearchParams({type:"post",title:"Example",slug:"example"});
+   return compose(new Request("https://cms.test/admin/cms/compose",{method:"POST",headers:{Origin:"https://cms.test","Content-Length":String(body.toString().length)},body}),env,"test@example.test");
+ };
+ const created=await createNews();
+ assert.equal(created.status,303);
+ assert.equal((await createNews()).headers.get("Location"),created.headers.get("Location"));
+ const newsKey=new URL(created.headers.get("Location"),"https://cms.test").searchParams.get("key");
+ assert.equal(await post("publish",{key:newsKey,revision:1}),303);
+ const news=await site.fetch(new Request("https://www.solusi-sertifikat.com/berita/example/"),env);
+ assert.match(await news.text(),/Example/);
  db.close();
+});
+import {initialPage,compose} from "../cms/editor.mjs";
+test("compose preserves legacy detail routes, rejects unsafe slugs and opaque requests",async()=>{
+ const p=initialPage("post",{title:"Artikel",slug:{current:"contoh"},body:[{children:[{text:"Teks"}]}]});
+ assert.equal(p.route,"/berita/contoh");assert.equal(p.blocks[0].text,"Teks");
+ assert.equal(initialPage("layanan",{title:"CV",slug:"cv"}).route,"/layanan/cv");
+ assert.throws(()=>initialPage("post",{title:"Bad",slug:"../admin"}));
+ assert.equal((await compose(new Request("https://test.invalid/admin/cms/compose",{method:"POST"}),{},"actor")).status,403);
 });
