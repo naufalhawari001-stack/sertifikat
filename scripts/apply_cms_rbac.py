@@ -1,0 +1,9 @@
+"""Additive, idempotent schema. No production data deletion or updates."""
+import json,os,urllib.request
+from pathlib import Path
+sql=Path("cloudflare/cms/migrations/0003_rbac.sql").read_text()
+base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/d1/database/0896659a-24cd-46ba-91b0-a4a20131aa0a/query"
+req=urllib.request.Request(base,method="POST",headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"],"Content-Type":"application/json"},data=json.dumps({"sql":sql}).encode())
+with urllib.request.urlopen(req,timeout=30) as r: data=json.load(r)
+if not data["success"] or not all(x.get("success") for x in data["result"]):raise RuntimeError("CMS RBAC migration failed")
+print("Additive CMS role schema verified")

@@ -22,6 +22,7 @@ export async function cmsAdmin(request,env,actor,url){
   if(path==="/admin/cms/articles"||path.startsWith("/admin/cms/articles/"))return articleAdmin(request,env,actor,url,writable);
   if(path==="/admin/cms/compose"&&request.method==="POST")return writable?compose(request,env,actor):text("Editor dikunci.",403);
   if(path==="/admin/cms"&&request.method==="GET"){
+    if(env.CMS_CURRENT_USER?.role==="author")return new Response(null,{status:303,headers:{...safeHeaders,Location:"/admin/cms/articles"}});
     const totals=await db.prepare("SELECT type,COUNT(*) AS count FROM cms_documents GROUP BY type").all();
     const n=Object.fromEntries(totals.results.map(x=>[x.type,x.count]));
     const total=totals.results.reduce((sum,row)=>sum+Number(row.count),0);

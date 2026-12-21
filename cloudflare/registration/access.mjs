@@ -22,7 +22,7 @@ export async function loadKeys(issuer,env){
     return {source:"backup-"+source,issuer,keys:backup.keys,until:Math.min(backup.at+86400000,Date.now()+60000),refresh:Date.now()+10000};
   }
 }
-export async function adminIdentity(request,env,diagnostic={}) {
+export async function verifiedIdentity(request,env,diagnostic={}) {
   try {
     diagnostic.code="A1";
     const issuer=String(env.ACCESS_ISSUER||"").trim().replace(/\/$/,"");
@@ -56,8 +56,11 @@ export async function adminIdentity(request,env,diagnostic={}) {
     if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,dec(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))return null;
     diagnostic.code="A10";
     const email=typeof claims.email==="string"?claims.email.toLowerCase():"";
-    if(!email||!env.ADMIN_EMAILS.split(",").map(x=>x.trim().toLowerCase()).includes(email))return null;
+    if(!email||!Number.isSafeInteger(claims.iat)||claims.iat<=0||claims.iat>now+60)return null;
     diagnostic.source=keyCache.source;
-    return email;
+    return {email,iat:claims.iat};
   }catch{return null;}
 }
+
+// Compatibility for callers that only need the original allowlist.
+export async function adminIdentity(request,env,diagnostic={}){const identity=await verifiedIdentity(request,env,diagnostic);return identity&&String(env.ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).includes(identity.email)?identity.email:null;}

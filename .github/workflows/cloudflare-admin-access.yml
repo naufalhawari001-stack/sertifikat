@@ -21,7 +21,7 @@ jobs:
       SOLUSI_ADMIN_EMAIL: ${{ secrets.SOLUSI_ADMIN_EMAIL }}
       WRANGLER_SEND_METRICS: "false"
     steps:
-      - name: Prepare strict single-email Access application
+      - name: Verify existing explicit email-only OTP Access application
         id: access
         run: |
           python3 - <<'PY'
@@ -70,10 +70,10 @@ jobs:
           policies=call("/access/apps/"+app["id"]+"/policies")
           if len(policies)!=1:raise SystemExit("Unexpected policy count.")
           policy=policies[0]
-          if policy.get("decision")!="allow" or policy.get("include")!=[{"email":{"email":email}}] or policy.get("exclude") or policy.get("require"):raise SystemExit("Unexpected Access policy.")
+          if policy.get("decision")!="allow" or {"email":{"email":email}} not in policy.get("include",[]) or any(set(i)!={"email"} for i in policy.get("include",[])) or policy.get("exclude") or policy.get("require"):raise SystemExit("Unexpected Access policy.")
           aud=app.get("aud","")
           if not re.fullmatch(r"[0-9a-fA-F]{64}",aud):raise SystemExit("Application audience missing or invalid.")
-          print("Access application verified: one approved email, OTP, dedicated admin path.")
+          print("Access application verified: explicit approved emails, OTP, dedicated admin path.")
           print("::add-mask::"+aud)
           import time
           class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -105,6 +105,7 @@ jobs:
         run: |
           npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
           node studio-smoke.mjs
+          node users-smoke.mjs
       - name: Check verified migration without overriding editorial pause
         run: |
           cd cloudflare/cms
@@ -115,6 +116,8 @@ jobs:
           PYTHON
       - name: Verify existing restricted Turnstile widget with read-only access
         run: python3 cloudflare/registration/turnstile.py
+      - name: Apply additive CMS role migration
+        run: python3 scripts/apply_cms_rbac.py
       - name: Deploy authenticated Worker and preserve the D1 pause switch
         if: steps.access.outputs.ready == 'true'
         working-directory: cloudflare/registration

@@ -1,3 +1,4 @@
+import {has} from "./rbac.mjs";
 import {adminShell} from "./shell.mjs";
 import {validId} from "./model.mjs";
 import {esc,validKey,defaultPage,defaultSite,serialize,validSlug,safeImage} from "../builder/model.mjs";
@@ -100,8 +101,9 @@ async function bounded(request){
 }
 async function legacyPosts(db){return (await db.prepare("SELECT id,published_json,draft_json FROM cms_documents WHERE type='post' ORDER BY updated_at DESC,id LIMIT 100").all()).results;}
 async function builderPosts(db){return (await db.prepare("SELECT key,draft_json,published_json,revision,updated_at FROM cms_builder_items WHERE kind='page' AND (json_extract(draft_json,'$.route') LIKE '/berita/%' OR json_extract(published_json,'$.route') LIKE '/berita/%') ORDER BY updated_at DESC,key LIMIT 100").all()).results;}
-async function overview(db,url,writable){
- const old=await legacyPosts(db),now=await builderPosts(db),byRoute=new Map();
+async function overview(db,url,writable,user){
+ const own=user?.role==="author";
+ const old=own?[]:await legacyPosts(db),now=own?(await db.prepare("SELECT i.key,i.draft_json,i.published_json,i.revision,i.updated_at FROM cms_builder_items i JOIN cms_content_owners o ON o.item_key=i.key WHERE o.owner_email=? AND i.kind='page' AND json_extract(COALESCE(i.draft_json,i.published_json),'$.article') IS NOT NULL ORDER BY i.updated_at DESC LIMIT 100").bind(user.email).all()).results:await builderPosts(db),byRoute=new Map();
  for(const row of old){
   const doc=JSON.parse(row.draft_json||row.published_json),slug=slugOf(doc);
   if(validSlug(slug))byRoute.set("/berita/"+slug,{title:doc.title||slug,category:doc.category||"",route:"/berita/"+slug,link:BASE+"/edit?id="+encodeURIComponent(row.id),published:!!row.published_json,draft:!!row.draft_json,date:String(doc.publishedAt||"").slice(0,10)});
@@ -123,10 +125,10 @@ export async function articleAdmin(request,env,actor,url,cmsWritable){
  const path=url.pathname;
  if(request.method==="POST"&&request.headers.get("Origin")!==url.origin)return fail("Origin tidak diizinkan.",403);
  const flags=await db.prepare("SELECT paused FROM cms_builder_settings WHERE singleton=1").first(),snapshot=await db.prepare("SELECT state FROM cms_source_snapshot WHERE singleton=1").first();
- const writable=cmsWritable&&env.BUILDER_WRITES_ENABLED==="true"&&flags?.paused===0&&snapshot?.state==="verified";
+ const writable=cmsWritable&&env.BUILDER_WRITES_ENABLED==="true"&&flags?.paused===0&&snapshot?.state==="verified"&&(!env.CMS_CURRENT_USER||has(env.CMS_CURRENT_USER,"articles.write"));
  if(path===BASE+"/upload"&&request.method==="POST"){const target=new URL(url);target.pathname=BUILDER+"/media/upload-inline";return mediaAdmin(request,env,actor,target,writable)}
- if(path===BASE&&request.method==="GET")return overview(db,url,writable);
- if(path===BASE+"/new"&&request.method==="GET")return editor({...defaultPage(),article:{body:""}},await mediaOptions(db,true),{writable});
+ if(path===BASE&&request.method==="GET")return overview(db,url,writable,env.CMS_CURRENT_USER);
+ if(path===BASE+"/new"&&request.method==="GET")return editor({...defaultPage(),article:{body:""}},await mediaOptions(db,env.CMS_CURRENT_USER?.role!=="author"),{writable});
  if(path===BASE+"/edit"&&request.method==="GET"){
   const k=url.searchParams.get("key"),id=url.searchParams.get("id");
   if(k){
@@ -137,11 +139,11 @@ export async function articleAdmin(request,env,actor,url,cmsWritable){
    if(!page.article)return go(builderEdit(k));
    const history=(await db.prepare("SELECT revision,published_at FROM cms_builder_history WHERE item_key=? ORDER BY revision DESC LIMIT 30").bind(k).all()).results;
    const notice=url.searchParams.get("saved")==="published"?"Artikel berhasil diterbitkan.":url.searchParams.get("saved")==="draft"?"Draft berhasil disimpan.":"";
-   return editor(page,await mediaOptions(db,true),{row,writable,history,message:notice});
+   return editor(page,await mediaOptions(db,env.CMS_CURRENT_USER?.role!=="author"),{row,writable,history,message:notice});
   }
   if(!validId(id))return fail("Artikel tidak ditemukan.",404);
   const old=await db.prepare("SELECT published_json,draft_json FROM cms_documents WHERE id=? AND type='post'").bind(id).first();if(!old)return fail("Artikel tidak ditemukan.",404);
-  const media=await mediaOptions(db,true);let page;try{page=articleFromLegacy(value(old),media)}catch(e){return fail(e.message)}
+  const media=await mediaOptions(db,env.CMS_CURRENT_USER?.role!=="author");let page;try{page=articleFromLegacy(value(old),media)}catch(e){return fail(e.message)}
   const existing=await db.prepare("SELECT key,draft_json,published_json FROM cms_builder_items WHERE json_extract(draft_json,'$.route')=? OR json_extract(published_json,'$.route')=? LIMIT 1").bind(page.route,page.route).first();
   if(existing)return go(editRow(existing));
   return editor(page,media,{sourceId:id,writable});

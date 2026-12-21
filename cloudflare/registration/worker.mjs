@@ -1,5 +1,7 @@
 import { requirements, identity, validatedFiles, esc, trainingSchemes, basicDocuments, relevantEvidence, MAX_FILE, MAX_TOTAL, MAX_BODY, POP } from "./validation.mjs";
-import { adminIdentity } from "./access.mjs";
+import { verifiedIdentity } from "./access.mjs";
+import { resolveUser,authorize,restrictUI } from "../cms/rbac.mjs";
+import { systemAdmin } from "../cms/users.mjs";
 import {adminShell} from "../cms/shell.mjs";
 import { cmsAdmin } from "../cms/admin.mjs";
 
@@ -99,8 +101,7 @@ form.addEventListener("submit",async e=>{e.preventDefault();if(busy||personal.di
 }
 function adminPage(title,body){return adminShell('<h1>'+esc(title)+'</h1>'+body,{title,active:"registration",css,headers});}
 function adminNav(){return "";}
-async function admin(request,env,url){
-  const actor=await adminIdentity(request,env);if(!actor)return new Response("Akses admin ditolak. Masuk melalui Cloudflare Access.",{status:403,headers});
+async function admin(request,env,url,actor){
   if(request.method==="POST"&&!sameOrigin(request))return response({error:"Permintaan tidak diizinkan."},403);
   const path=url.pathname;
   if(path==="/admin"&&request.method==="GET"){
@@ -143,21 +144,27 @@ export default {
     // No workers.dev or unapproved hostname bypass.
     if(url.protocol!=="https:"||url.hostname!==env.PUBLIC_HOST)return response({error:"Alamat tidak diizinkan."},403);
     try{
-      if(url.pathname==="/admin/cms"||url.pathname.startsWith("/admin/cms/")){
-        const diagnostic={};
-        const actor=await adminIdentity(request,env,diagnostic);
-        if(!actor)return new Response("Akses admin ditolak. Referensi "+diagnostic.code,{status:403,headers});
-        if(url.pathname==="/admin/cms/key-status")return response({source:diagnostic.source},200);
-        const page=await cmsAdmin(request,env,actor,url);
-        // Browser form POSTs need a non-opaque Origin for strict CSRF checks.
+      if(url.pathname==="/admin"||url.pathname.startsWith("/admin/")){
+        const diagnostic={},identity=await verifiedIdentity(request,env,diagnostic);
+        const user=await resolveUser(env,identity);
+        if(!user)return new Response("Akses ditolak. Pastikan akun aktif dan login melalui Cloudflare Access.",{status:403,headers});
+        const denied=await authorize(request,env,user,url);if(denied)return denied;
+        const scoped={...env,CMS_CURRENT_USER:user};
+        let page;
+        if(url.pathname==="/admin/cms/key-status"){
+          if(user.role!=="super_admin")return response({error:"Akses ditolak."},403);
+          return response({source:diagnostic.source},200);
+        }
+        if(/^\/admin\/cms\/(users|roles|activity)(\/|$)/.test(url.pathname))page=await systemAdmin(request,scoped,user,url);
+        else if(url.pathname==="/admin/cms"||url.pathname.startsWith("/admin/cms/"))page=await cmsAdmin(request,scoped,user.email,url);
+        else page=await admin(request,scoped,url,user.email);
         if(page.headers.get("Content-Type")?.includes("text/html")){
           const result=new Response(page.body,page);
           result.headers.set("Referrer-Policy","same-origin");
-          return result;
+          return restrictUI(result,user,url);
         }
         return page;
       }
-      if(url.pathname==="/admin"||url.pathname.startsWith("/admin/"))return await admin(request,env,url);
       if(url.pathname==="/api/registrations"&&request.method==="POST")return await submit(request,env);
       if((url.pathname==="/"||url.pathname==="/pendaftaran")&&request.method==="GET")return publicForm(url,env,await guard(env));
       if(url.pathname==="/health"&&request.method==="GET"){await env.DB.prepare("SELECT 1 FROM registration_guard WHERE singleton=1").first();return response({ok:true,registrationOpen:(await guard(env)).open});}
