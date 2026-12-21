@@ -121,17 +121,25 @@ def smoke():
     if not re.fullmatch(r"[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev", hostname):
         fail("Invalid staging hostname")
     base = "https://" + hostname
-    for attempt in range(6):
+    # Allow DNS propagation, logging safe diagnostics only.
+    for attempt in range(12):
         try:
-            with urllib.request.urlopen(base+"/health", timeout=10) as r:
+            req = urllib.request.Request(base+"/health", headers={"User-Agent":"SolusiSertifikat-Staging-Smoke/1.0","Accept":"application/json"})
+            with urllib.request.urlopen(req, timeout=10) as r:
                 info = json.load(r)
             if info != {"ok": True, "registrationOpen": False}:
                 fail("Unexpected health response; registration must remain closed")
             break
-        except (urllib.error.URLError, TimeoutError):
-            if attempt == 5:
-                fail("Worker health could not be verified")
-            time.sleep(5)
+        except urllib.error.HTTPError as exc:
+            print(f"Health attempt {attempt+1}: HTTP {exc.code}", flush=True)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            reason = getattr(exc, "reason", exc)
+            print(f"Health attempt {attempt+1}: {type(reason).__name__}", flush=True)
+        except (ValueError, UnicodeError):
+            print(f"Health attempt {attempt+1}: non-JSON response", flush=True)
+        if attempt == 11:
+            fail("Worker health could not be verified")
+        time.sleep(10)
     def assert_status(path, expected, method="GET", headers=None):
         try:
             req=urllib.request.Request(base+path,method=method,headers=headers or {})
