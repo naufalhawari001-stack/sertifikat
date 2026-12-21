@@ -99,7 +99,9 @@ jobs:
       - name: Verify synthetic security tests
         if: steps.access.outputs.ready == 'true'
         run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs cloudflare/builder/builder.test.mjs
-      - name: Deploy closed Worker with secrets replacing old empty variables
+      - name: Verify D1 records and private R2 backup
+        run: python3 scripts/verify_editor.py
+      - name: Deploy authenticated Worker with secrets replacing old empty variables
         if: steps.access.outputs.ready == 'true'
         working-directory: cloudflare/registration
         run: |
@@ -114,8 +116,8 @@ jobs:
           [vars]
           PUBLIC_HOST = "solusi-sertifikat-registration.naufalhawari001.workers.dev"
           REGISTRATION_ENABLED = "false"
-          CMS_WRITES_ENABLED = "false"
-          BUILDER_WRITES_ENABLED = "false"
+          CMS_WRITES_ENABLED = "true"
+          BUILDER_WRITES_ENABLED = "true"
           R2_BUDGET_BYTES = "1073741824"
           DAILY_REGISTRATIONS = "15"
           MONTHLY_REGISTRATIONS = "200"
@@ -160,9 +162,7 @@ jobs:
           print("Admin login redirect verified; public registration remains closed. Authenticated login still requires the approved administrator.")
           PY
 
-# Run after administrator email secret has been configured.
 
-# Retry after repository secret confirmation.
 
-# Run after dedicated Access token has been configured.
-
+      - name: Activate verified editorial settings after Access smoke check
+        run: python3 scripts/verify_editor.py --activate

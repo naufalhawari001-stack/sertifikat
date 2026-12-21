@@ -3,20 +3,22 @@ const dec=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(M
 const parse=s=>JSON.parse(new TextDecoder().decode(dec(s)));
 let keyCache;
 export async function loadKeys(issuer,env){
+  let source="network-error";
   try{
     const r=await fetch(issuer+"/cdn-cgi/access/certs",{
       redirect:"error",headers:{Accept:"application/json","User-Agent":"SolusiSertifikat-Access/1.0"},
       signal:AbortSignal.timeout(4000)
     });
+    source="http-"+r.status;
     if(!r.ok)throw Error("JWKS unavailable");
     const {keys}=await r.json();
     if(!Array.isArray(keys)||!keys.length)throw Error("Invalid JWKS");
-    return {issuer,keys,until:Date.now()+300000,refresh:Date.now()+10000};
+    return {source:"live",issuer,keys,until:Date.now()+300000,refresh:Date.now()+10000};
   }catch{
     const backup=JSON.parse(env.ACCESS_JWKS||"null");
     const age=Date.now()-backup?.at;
     if(backup?.issuer!==issuer||!Number.isSafeInteger(backup.at)||age<0||age>=86400000||!Array.isArray(backup.keys))return null;
-    return {issuer,keys:backup.keys,until:Math.min(backup.at+86400000,Date.now()+60000),refresh:Date.now()+10000};
+    return {source:"backup-"+source,issuer,keys:backup.keys,until:Math.min(backup.at+86400000,Date.now()+60000),refresh:Date.now()+10000};
   }
 }
 export async function adminIdentity(request,env,diagnostic={}) {
@@ -54,6 +56,7 @@ export async function adminIdentity(request,env,diagnostic={}) {
     diagnostic.code="A10";
     const email=typeof claims.email==="string"?claims.email.toLowerCase():"";
     if(!email||!env.ADMIN_EMAILS.split(",").map(x=>x.trim().toLowerCase()).includes(email))return null;
+    diagnostic.source=keyCache.source;
     return email;
   }catch{return null;}
 }

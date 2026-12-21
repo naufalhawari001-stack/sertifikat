@@ -145,6 +145,7 @@ export default {
         const diagnostic={};
         const actor=await adminIdentity(request,env,diagnostic);
         if(!actor)return new Response("Akses admin ditolak. Referensi "+diagnostic.code,{status:403,headers});
+        if(url.pathname==="/admin/cms/key-status")return response({source:diagnostic.source},200);
         return await cmsAdmin(request,env,actor,url);
       }
       if(url.pathname==="/admin"||url.pathname.startsWith("/admin/"))return await admin(request,env,url);
