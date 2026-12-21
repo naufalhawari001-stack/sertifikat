@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import {cmsAdmin} from "../cms/admin.mjs";
 import {builderAdmin} from "../builder/admin.mjs";
 import site from "../site/production.mjs";
 test("editorial lifecycle, pause, stale revisions and draft isolation",async()=>{
@@ -67,6 +68,36 @@ test("editorial lifecycle, pause, stale revisions and draft isolation",async()=>
  assert.equal(await post("publish",{key:newsKey,revision:1}),303);
  const news=await site.fetch(new Request("https://www.solusi-sertifikat.com/berita/example/"),env);
  assert.match(await news.text(),/Example/);
+ // Search and overview operate on real SQLite queries and escaped titles.
+ db.prepare("INSERT INTO cms_documents(id,type,published_json,revision,updated_at) VALUES(?, ?, ?, 1, 1)").run("test-record","post",JSON.stringify({title:"Artikel unik <script>"}));
+ const cmsGet=async path=>{const url=new URL("https://cms.test"+path);return cmsAdmin(new Request(url),env,"test@example.test",url)};
+ assert.match(await (await cmsGet("/admin/cms")).text(),/Halaman terakhir dikerjakan/);
+ const search=await (await cmsGet("/admin/cms/list?type=post&q=unik&status=published")).text();
+ assert.match(search,/Artikel unik &lt;script&gt;/);
+ assert.match(await (await cmsGet("/admin/cms/list?type=post&q=missing")).text(),/Tidak ada konten yang cocok/);
+ // Media lifecycle is exercised solely against temporary R2-like objects.
+ const objects=new Map();
+ env.CMS_MEDIA={put:async(k,bytes)=>{objects.set(k,bytes);return {size:bytes.length}},head:async k=>{const x=objects.get(k);return x?{size:x.length}:null},get:async k=>{const x=objects.get(k);return x?{size:x.length,body:x}:null}};
+ const form=new FormData();form.append("label","Fixture artwork");form.append("file",new File([Uint8Array.from([255,216,255,0,0,0,0,0,0,0,0,0,0,0,255,217])],"fixture.jpg",{type:"image/jpeg"}));
+ const uploadUrl=new URL("https://cms.test/admin/cms/builder/media/upload");
+ const encoded=new Request(uploadUrl,{method:"POST",body:form}),uploadedBytes=await encoded.arrayBuffer();
+ const upload=new Request(uploadUrl,{method:"POST",headers:{Origin:uploadUrl.origin,"Content-Type":encoded.headers.get("Content-Type"),"Content-Length":String(uploadedBytes.byteLength)},body:uploadedBytes});
+ assert.equal((await builderAdmin(upload,env,"test@example.test",uploadUrl)).status,303);
+ const media=db.prepare("SELECT id,ext,state FROM cms_builder_media").get();assert.equal(media.state,"ready");
+ assert.equal(await post("media/publish",{id:media.id,public:"yes"}),303);
+ assert.equal(await post("media/rename",{id:media.id,label:"Renamed"}),303);
+ assert.equal(db.prepare("SELECT label FROM cms_builder_media").get().label,"Renamed");
+ const mediaLink="/cms-media/"+media.id+"."+media.ext;
+ assert.equal(await post("create",{slug:"media-page"}),303);
+ assert.equal(await post("save",{key:"page:media-page",revision:1,title:"Media",hero_image:mediaLink}),303);
+ assert.equal(await post("media/privatize",{id:media.id,confirm:"yes"}),409);
+ assert.equal(await post("save",{key:"page:media-page",revision:2,title:"No media"}),303);
+ assert.equal(await post("media/privatize",{id:media.id,confirm:"yes"}),303);
+ assert.equal(db.prepare("SELECT state FROM cms_builder_media").get().state,"ready");
+ assert.equal(objects.size,1);
+ assert.equal(await post("save",{key:"page:media-page",revision:3,title:"Broken media",hero_image:mediaLink}),303);
+ assert.equal(await post("publish",{key:"page:media-page",revision:4}),409);
+ assert.equal(db.prepare("SELECT revision FROM cms_builder_items WHERE key='page:media-page'").get().revision,4);
  db.close();
 });
 import {initialPage,compose} from "../cms/editor.mjs";

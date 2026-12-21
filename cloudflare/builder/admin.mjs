@@ -136,12 +136,13 @@ export async function builderAdmin(request,env,actor,url){
    if(s?.published_json&&JSON.parse(s.published_json).homeSlug===key.slice(5))return error("Ubah pilihan beranda terlebih dahulu.",409);
   }
   const update=publish?"published_json=draft_json,draft_json=NULL":"draft_json=COALESCE(draft_json,published_json),published_json=NULL";
+  const mediaGuard=publish?" AND NOT EXISTS(SELECT 1 FROM json_tree(cms_builder_items.draft_json) j WHERE j.type='text' AND j.key IN ('image','logo','ogImage','href') AND j.value GLOB '/cms-media/*' AND NOT EXISTS(SELECT 1 FROM cms_builder_media m WHERE m.state='published' AND '/cms-media/'||m.id||'.'||m.ext=j.value))":"";
+
   let res;try{res=await db.batch([
-   db.prepare("INSERT OR IGNORE INTO cms_builder_history(item_key,revision,published_json,published_at) SELECT key,revision,published_json,? FROM cms_builder_items WHERE key=? AND revision=? AND published_json IS NOT NULL AND "+guardSQL).bind(now,key,rev),
-   db.prepare("UPDATE cms_builder_items SET "+update+",revision=revision+1,updated_at=? WHERE key=? AND revision=? AND "+guardSQL).bind(now,key,rev),
-   audit(db,actor,publish?"builder-publish":"builder-unpublish",key,now),
-   db.prepare("DELETE FROM cms_builder_history WHERE item_key=? AND revision NOT IN (SELECT revision FROM cms_builder_history WHERE item_key=? ORDER BY revision DESC LIMIT 10)").bind(key,key)]);}catch{return error("Publikasi ditolak; periksa konflik URL atau status editor.",409)}
-  return res[1].meta.changes===1?redirect(urlFor(key)):error("Perubahan ditolak.",409);
+   db.prepare("INSERT OR IGNORE INTO cms_builder_history(item_key,revision,published_json,published_at) SELECT key,revision,published_json,? FROM cms_builder_items WHERE key=? AND revision=? AND published_json IS NOT NULL AND "+guardSQL+mediaGuard).bind(now,key,rev),
+   db.prepare("UPDATE cms_builder_items SET "+update+",revision=revision+1,updated_at=? WHERE key=? AND revision=? AND "+guardSQL+mediaGuard).bind(now,key,rev),
+   audit(db,actor,publish?"builder-publish":"builder-unpublish",key,now)]);}catch{return error("Publikasi ditolak; periksa konflik URL atau status editor.",409)}
+  return res[1].meta.changes===1?redirect(urlFor(key)):error("Perubahan ditolak. Periksa versi, status editor dan publikasi media.",409);
  }else return error("Tidak ditemukan.",404);
  const res=await db.batch([stmt,audit(db,actor,actionName,key,now)]);
  return res[0].meta.changes===1?redirect(urlFor(key)):error("Perubahan ditolak atau versi berubah.",409);
