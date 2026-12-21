@@ -2,7 +2,7 @@ name: Synchronize Content Studio OTP allowlist
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/cloudflare-cms-access-sync.yml", "scripts/sync_cms_access.py"]
+    paths: [".github/workflows/cloudflare-cms-access-sync.yml", "scripts/sync_cms_access.py", "cloudflare/access-sync/**", "cloudflare/cms/migrations/0004_access_sync.sql"]
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -27,3 +27,49 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
           SOLUSI_ADMIN_EMAIL: ${{ secrets.SOLUSI_ADMIN_EMAIL }}
         run: python3 scripts/sync_cms_access.py
+  cron-worker:
+    name: Deploy private Cloudflare OTP sync Worker
+    needs: sync
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test fail-closed synchronization
+        run: node --test cloudflare/access-sync/sync.test.mjs
+      - name: Apply additive sync heartbeat schema and deploy private Cron Trigger
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCESS_TOKEN: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+          SOLUSI_ADMIN_EMAIL: ${{ secrets.SOLUSI_ADMIN_EMAIL }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -eu
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/cms-access-sync-secrets.json"' EXIT
+          python3 - <<'PYTHON'
+          import json, os, urllib.request
+          from pathlib import Path
+          key=os.environ["CLOUDFLARE_ACCESS_TOKEN"]
+          email=os.environ["SOLUSI_ADMIN_EMAIL"].strip().lower()
+          if not key or not email:
+              raise RuntimeError("Missing existing Access credentials")
+          url="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/d1/database/0896659a-24cd-46ba-91b0-a4a20131aa0a/query"
+          req=urllib.request.Request(url,method="POST",headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"],"Content-Type":"application/json"},data=json.dumps({"sql":Path("cloudflare/cms/migrations/0004_access_sync.sql").read_text()}).encode())
+          with urllib.request.urlopen(req,timeout=30) as res:
+              data=json.load(res)
+          if not data["success"] or not all(r.get("success") for r in data["result"]):
+              raise RuntimeError("Additive heartbeat migration failed")
+          path=Path(os.environ["RUNNER_TEMP"])/"cms-access-sync-secrets.json"
+          path.write_text(json.dumps({"ACCESS_TOKEN":key,"PRIMARY_EMAIL":email}))
+          print("Sync heartbeat schema verified")
+          PYTHON
+          cd cloudflare/access-sync
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.toml
+          npx --yes wrangler@4 deploy --config wrangler.toml --secrets-file "$RUNNER_TEMP/cms-access-sync-secrets.json"

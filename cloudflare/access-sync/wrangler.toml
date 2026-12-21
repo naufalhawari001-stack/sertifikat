@@ -1,0 +1,14 @@
+name = "solusi-sertifikat-access-sync"
+main = "worker.mjs"
+compatibility_date = "2026-12-22"
+workers_dev = false
+preview_urls = false
+keep_vars = false
+
+[[d1_databases]]
+binding = "CMS_DB"
+database_name = "sertifikat-cms"
+database_id = "0896659a-24cd-46ba-91b0-a4a20131aa0a"
+
+[triggers]
+crons = ["*/5 * * * *"]
