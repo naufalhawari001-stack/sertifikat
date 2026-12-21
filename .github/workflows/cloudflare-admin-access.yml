@@ -99,6 +99,12 @@ jobs:
       - name: Verify synthetic security tests
         if: steps.access.outputs.ready == 'true'
         run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
+      - name: Verify browser editing before admin deployment
+        if: steps.access.outputs.ready == 'true'
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node studio-smoke.mjs
       - name: Check verified migration without overriding editorial pause
         run: |
           cd cloudflare/cms

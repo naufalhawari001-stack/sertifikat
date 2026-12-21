@@ -90,3 +90,20 @@ test("article formatting cannot emit HTML or unsafe URLs",()=>{
  assert.match(out,/<h2>Heading<\/h2>/);assert.match(out,/<strong>Bold<\/strong>/);assert.match(out,/<em>Italic<\/em>/);assert.match(out,/href="https:\/\/example.test\//);assert.doesNotMatch(out,/href="javascript/);assert.doesNotMatch(out,/<img/);
  assert.equal(portableMarkdown([{_type:"block",style:"h2",children:[{text:"Legacy"}]}]),"## Legacy");
 });
+test("structured visual article supports nested formatting and images while enforcing media privacy",async()=>{
+ const {db,post,read}=fixture();
+ try {
+  const rich=[{type:"h2",runs:[{text:"Judul bagian"}]},{type:"paragraph",runs:[{text:"Bold and italic",marks:["bold","italic","arbitrary"]},{text:"<script>alert(1)</script>"},{text:"Tautan",href:"https://example.test/"}]},{type:"ul",items:[[{text:"Poin daftar"}]]},{type:"image",image:"/logo-ss-long.png",alt:"Gambar <uji>"}];
+  const fields={title:"Artikel visual",slug:"artikel-visual",revision:"0",rich:JSON.stringify(rich),intent:"publish"};
+  const preview=await post("/admin/cms/articles/preview",fields);assert.equal(preview.status,200);
+  const html=await preview.text();assert.match(html,/<em><strong>Bold and italic<\/strong><\/em>/);assert.match(html,/&lt;script&gt;/);assert.match(html,/Gambar &lt;uji&gt;/);assert.doesNotMatch(html,/<script>/);
+  assert.equal((await post("/admin/cms/articles/save",{...fields,rich:JSON.stringify([{type:"paragraph",runs:[{text:"Bad",href:"javascript:alert(1)"}]}])})).status,400);
+  assert.equal((await post("/admin/cms/articles/save",{...fields,rich:JSON.stringify([{type:"image",image:"https://malicious.test/tracker.jpg"}])})).status,400);
+  assert.equal((await post("/admin/cms/articles/save",{...fields,rich:JSON.stringify([{type:"image",image:"/cms-media/12345678-1234-4123-8123-123456789abc.jpg"}])})).status,409);
+  const save=await post("/admin/cms/articles/save",fields);assert.equal(save.status,303);
+  const article=JSON.parse(db.prepare("SELECT published_json FROM cms_builder_items WHERE kind='page'").get().published_json).article;
+  assert.deepEqual(article.rich[1].runs[0].marks,["bold","italic"]);
+  assert.equal(article.rich[3].image,"/logo-ss-long.png");
+  const pub=await read("/berita/artikel-visual/");assert.equal(pub.status,200);assert.match(await pub.text(),/Gambar &lt;uji&gt;/);
+ }finally{db.close()}
+});
