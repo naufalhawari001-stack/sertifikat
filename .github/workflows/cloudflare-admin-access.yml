@@ -107,7 +107,7 @@ jobs:
           require(sql("SELECT migration_verified FROM cms_settings WHERE singleton=1")==[{"migration_verified":1}],"CMS not verified")
           require(sql("SELECT state FROM cms_source_snapshot WHERE singleton=1")==[{"state":"verified"}],"Unverified snapshot")
           PYTHON
-      - name: Prepare restricted Turnstile widget
+      - name: Verify existing restricted Turnstile widget with read-only access
         run: python3 cloudflare/registration/turnstile.py
       - name: Deploy authenticated Worker and preserve the D1 pause switch
         if: steps.access.outputs.ready == 'true'
