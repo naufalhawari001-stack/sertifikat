@@ -1,5 +1,6 @@
-import {esc,validSlug,validKey,pageKey,defaultSite,defaultPage,parseSite,parsePage,serialize,BLOCK_TYPES} from "./model.mjs";
+import {esc,validSlug,validKey,pageKey,defaultSite,defaultPage,parseSite,parsePage,serialize,BLOCK_TYPES,safeImage} from "./model.mjs";
 import {renderPage} from "./render.mjs";
+import {STUDIO_CSS,STUDIO_SCRIPT,studioCanvas} from "./studio.mjs";
 import {mediaAdmin} from "./media.mjs";
 const BASE="/admin/cms/builder";
 const WEB="https://www.solusi-sertifikat.com";
@@ -8,7 +9,7 @@ const error=(msg,status=400)=>new Response(msg,{status,headers});
 const redirect=path=>new Response(null,{status:303,headers:{...headers,Location:path}});
 const urlFor=k=>BASE+"/edit?key="+encodeURIComponent(k);
 const css=`*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172b52;font:15px/1.5 system-ui,sans-serif}nav{background:#172b52;color:white;padding:16px 4%;display:flex;gap:20px;flex-wrap:wrap}nav a{color:white;text-decoration:none}main{max-width:1140px;margin:auto;padding:24px}section,details{border:1px solid #dae1eb;background:#fff;border-radius:10px;padding:20px;margin:14px 0}details summary{cursor:pointer;font-weight:700}label{display:block;margin:12px 0;color:#37465d;font-weight:600}input,textarea,select{font:inherit;display:block;width:100%;padding:10px;border:1px solid #b8c5d5;border-radius:6px;color:#172b52;background:#fff}input[type=color]{height:42px;padding:3px}button,.btn{background:#172b52;color:#fff;border:0;padding:10px 15px;border-radius:6px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}button:disabled{opacity:.5}.sub{background:#e8edf4;color:#172b52}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}.metric{font-size:30px;font-weight:800}.muted{color:#5c6c82}.note{background:#fff4d7;padding:12px;border-radius:6px;color:#593c00}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}form.inline{display:inline}table{width:100%;border-collapse:collapse}td,th{padding:10px;text-align:left;border-bottom:1px solid #dfe5ed}a{color:#075b91}h1{margin-top:0}fieldset{border:1px solid #dfe5ed;border-radius:8px;margin:12px 0;padding:14px}small{color:#5c6c82}nav{position:sticky;top:0;z-index:5;background:#101c30;padding:18px 24px;align-items:center}nav a{padding:8px 12px;border-radius:8px}nav a:hover{background:#263953}main{max-width:1440px;padding:32px clamp(16px,4vw,56px)}section,details{border-radius:14px;box-shadow:0 3px 12px #15233a08}h1{font-size:32px;letter-spacing:-1px}.btn,button{background:#215dc2;border-radius:9px}.sub{background:#e8edf4;color:#172b52}.chart{display:flex;flex-direction:column;gap:8px}.chartrow{display:grid;grid-template-columns:100px 1fr 70px;gap:12px;align-items:center}.track{height:16px;background:#e9eef5;border-radius:5px;overflow:hidden}.bar{height:100%;background:#3478ed;border-radius:5px}.editorbar{position:sticky;top:76px;z-index:4;background:#fff;border:1px solid #dae1eb;border-radius:12px;padding:12px;margin:12px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}@media(max-width:760px){nav{position:static;padding:12px;gap:4px}nav b{width:100%}.editorbar{position:static}.chartrow{grid-template-columns:85px 1fr 45px}}`;
-function html(body,status=200){return new Response('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solusi Sertifikat — Site Builder</title><style>'+css+'</style></head><body><nav><b>Solusi Sertifikat · Content Studio</b><a href="/admin">Pendaftaran</a><a href="/admin/cms">Overview</a><a href="'+BASE+'">Site Builder</a><a href="'+BASE+'/analytics">Statistik</a><a href="'+BASE+'/media">Pustaka media</a></nav><main>'+body+'</main></body></html>',{status,headers:{...headers,"Content-Type":"text/html; charset=utf-8"}})}
+function html(body,status=200,studio=false){const nonce=studio?crypto.randomUUID():"";return new Response('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solusi Sertifikat — Site Builder</title><style>'+css+(studio?STUDIO_CSS:"")+'</style></head><body><nav><b>Solusi Sertifikat · Content Studio</b><a href="/admin">Pendaftaran</a><a href="/admin/cms">Overview</a><a href="'+BASE+'">Site Builder</a><a href="'+BASE+'/analytics">Statistik</a><a href="'+BASE+'/media">Pustaka media</a></nav><main>'+body+'</main>'+(studio?'<script nonce="'+nonce+'">'+STUDIO_SCRIPT+'</script>':"")+'</body></html>',{status,headers:{...headers,"Content-Type":"text/html; charset=utf-8",...(studio?{"Content-Security-Policy":headers["Content-Security-Policy"]+"; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-src 'self'"}:{})}})}
 const inp=(name,label,v="",type="text")=>'<label>'+esc(label)+'<input name="'+name+'" type="'+type+'" value="'+esc(v)+'"></label>';
 const area=(name,label,v="",rows=3)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="'+rows+'">'+esc(v)+'</textarea></label>';
 const hidden=(k,v)=>'<input type="hidden" name="'+k+'" value="'+esc(v)+'">';
@@ -16,7 +17,7 @@ const action=(name,label,key,revision,extra="")=>'<form class="inline" method="p
 const linkFields=(p,v={})=>'<div class="grid">'+inp(p+"label","Label",v.label)+inp(p+"href","URL",v.href)+'</div>';
 const MIME={"image/jpeg":"jpg","image/jpg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif","image/bmp":"bmp"};
 async function mediaOptions(db){const r=await db.prepare("SELECT id,mime FROM cms_assets WHERE state='ready' AND mime LIKE 'image/%' ORDER BY id LIMIT 200").all();const newer=await db.prepare("SELECT id,ext,label FROM cms_builder_media WHERE state='published' ORDER BY created_at DESC LIMIT 250").all();return [{url:"/logo-ss-long.png",label:"Logo Solusi Sertifikat asli"},...newer.results.map(a=>({url:"/cms-media/"+a.id+"."+a.ext,label:a.label})),...r.results.filter(a=>MIME[a.mime]&&/^[a-zA-Z0-9_.-]{1,200}$/.test(a.id)).map(a=>({url:"/migrated-media/"+a.id+"."+MIME[a.mime],label:a.id.slice(0,72)}))]}
-function picker(name,label,current="",media=[]){return '<label>'+esc(label)+'<select name="'+name+'"><option value="">Tanpa gambar</option>'+media.map(x=>'<option value="'+esc(x.url)+'"'+(current===x.url?" selected":"")+'>'+esc(x.label)+'</option>').join("")+'</select></label>'}
+function picker(name,label,current="",media=[]){if(safeImage(current)&&!media.some(m=>m.url===current))media=[{url:current,label:"Gambar saat ini (di luar daftar)"},...media];return '<label>'+esc(label)+'<select name="'+name+'"><option value="">Tanpa gambar</option>'+media.map(x=>'<option value="'+esc(x.url)+'"'+(current===x.url?" selected":"")+'>'+esc(x.label)+'</option>').join("")+'</select></label>'}
 function heroFields(value={},media){return '<details open><summary>Hero / banner</summary>'+inp("hero_title","Judul hero",value.title)+area("hero_text","Deskripsi",value.text)+picker("hero_image","Gambar hero",value.image,media)+'<h4>Tombol utama</h4>'+linkFields("hero_button_",value.button)+'</details>'}
 function siteFields(s,media){
  let out='<details open><summary>Identitas dan desain</summary>'+inp("brand","Nama website",s.brand)+picker("logo","Logo dari media",s.logo,media)+inp("headerNote","Pengumuman di header",s.headerNote)+'<div class="grid">'+inp("primary","Warna utama",s.primary,"color")+inp("accent","Warna tombol",s.accent,"color")+inp("background","Latar halaman",s.background,"color")+'</div>'+inp("homeSlug","Slug halaman builder untuk beranda (kosong = beranda lama)",s.homeSlug)+'</details>'+heroFields(s.hero,media);
@@ -27,11 +28,12 @@ function siteFields(s,media){
 }
 function pageFields(p,media){
  let out='<section><h3>Informasi halaman & SEO</h3>'+inp("title","Judul halaman",p.title)+area("description","Meta deskripsi",p.description)+inp("route","URL lama yang ingin diganti (opsional)",p.route)+'<p class="muted">Contoh /kontak, /layanan/pendirian-cv. Kosong = hanya /halaman/slug. URL pendaftaran tidak dapat diganti.</p></section>'+heroFields(p.hero,media);
+ out+='<h3>Lapisan konten</h3><button type="button" class="sub add-block" id="add-block">+ Tambah blok</button><div id="studio-blocks">';
  const labels={text:"Teks",image:"Gambar",cta:"Ajakan tindakan (CTA)",cards:"Kartu layanan",faq:"FAQ",divider:"Pemisah"};
- for(let i=0;i<12;i++){const b=p.blocks?.[i]||{},q="block"+i+"_";out+='<details'+(i===0?" open":"")+'><summary>Blok '+(i+1)+(b.type?" — "+esc(labels[b.type]):" — kosong")+'</summary><label>Jenis blok<select name="'+q+'type"><option value="">Kosong / hapus blok</option>'+BLOCK_TYPES.map(t=>'<option value="'+t+'"'+(t===b.type?" selected":"")+'>'+labels[t]+'</option>').join("")+'</select></label>'+inp(q+"title","Judul",b.title)+area(q+"text","Isi",b.text,5)+picker(q+"image","Gambar",b.image,media)+linkFields(q+"button_",b.button);
+ for(let i=0;i<12;i++){const b=p.blocks?.[i]||{},q="block"+i+"_";out+='<details data-block'+(i===0?" open":"")+'><summary>Blok '+(i+1)+(b.type?" — "+esc(labels[b.type]):" — kosong")+'</summary><div class="block-tools"><button type="button" class="sub" draggable="true" data-drag aria-label="Seret blok">⠿ Geser</button><button type="button" class="sub" data-move="up">↑ Naik</button><button type="button" class="sub" data-move="down">↓ Turun</button></div><label>Jenis blok<select name="'+q+'type"><option value="">Kosong / hapus blok</option>'+BLOCK_TYPES.map(t=>'<option value="'+t+'"'+(t===b.type?" selected":"")+'>'+labels[t]+'</option>').join("")+'</select></label>'+inp(q+"title","Judul",b.title)+area(q+"text","Isi",b.text,5)+picker(q+"image","Gambar",b.image,media)+linkFields(q+"button_",b.button);
  for(let j=0;j<3;j++)out+='<fieldset><legend>Kartu / FAQ '+(j+1)+'</legend>'+inp(q+"item"+j+"_title","Judul / pertanyaan",b.items?.[j]?.title)+area(q+"item"+j+"_text","Isi / jawaban",b.items?.[j]?.text)+'</fieldset>';
  out+='</details>'}
- return out;
+ return out+'</div>';
 }
 async function formData(request){
  if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get("Content-Type")||""))throw Error("Jenis formulir tidak valid.");
@@ -39,6 +41,17 @@ async function formData(request){
  const chunks=[];let n=0;const reader=request.body?.getReader();if(!reader)throw Error("Tidak ada permintaan.");
  try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>350000){await reader.cancel();throw Error("Ukuran berlebihan.")}chunks.push(value)}}finally{reader.releaseLock()}
  return new URLSearchParams(await new Blob(chunks).text())
+}
+function previewResponse(page,site,isSite){
+ const markup=renderPage(page,site,{preview:true,home:isSite}).replaceAll('src="/migrated-media/','src="'+WEB+'/migrated-media/').replaceAll('src="/cms-media/','src="'+WEB+'/cms-media/').replaceAll('src="/logo-ss-long.png','src="'+WEB+'/logo-ss-long.png');
+ return new Response(markup,{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}});
+}
+async function previewValues(db,value,isSite){
+ const s=isSite?null:await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key='site'").first();
+ const site=isSite?value:s?JSON.parse(s.draft_json||s.published_json):defaultSite();
+ let page=isSite?{...defaultPage(),title:site.brand,hero:site.hero}:value;
+ if(isSite&&site.homeSlug){const p=await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").bind(pageKey(site.homeSlug)).first();if(p)page=JSON.parse(p.draft_json||p.published_json)}
+ return previewResponse(page,site,isSite);
 }
 const guardSQL="EXISTS(SELECT 1 FROM cms_builder_settings WHERE singleton=1 AND paused=0) AND EXISTS(SELECT 1 FROM cms_source_snapshot WHERE singleton=1 AND state='verified')";
 const audit=(db,actor,action,key,now)=>db.prepare("INSERT INTO cms_audit(actor,action,document_id,created_at) SELECT ?,?,?,? WHERE changes()=1").bind(actor,action,key,now);
@@ -70,16 +83,21 @@ export async function builderAdmin(request,env,actor,url){
   if(!row&&key!=="site")return error("Halaman tidak ditemukan.",404);
   const value=row?JSON.parse(row.draft_json||row.published_json):defaultSite(),rev=row?.revision||0,isSite=key==="site";
   if(path.endsWith("/preview")){
-   const s=await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key='site'").first();
-   const site=isSite?value:s?JSON.parse(s.draft_json||s.published_json):defaultSite();
-   let page=isSite?{...defaultPage(),title:site.brand,hero:site.hero}:value;
-   if(isSite&&site.homeSlug){const p=await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").bind(pageKey(site.homeSlug)).first();if(p)page=JSON.parse(p.draft_json||p.published_json)}
-   return new Response(renderPage(page,site,{preview:true,home:isSite}).replaceAll('src="/migrated-media/','src="'+WEB+'/migrated-media/').replaceAll('src="/cms-media/','src="'+WEB+'/cms-media/').replaceAll('src="/logo-ss-long.png','src="'+WEB+'/logo-ss-long.png'),{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}});
+   return previewValues(db,value,isSite);
   }
   const media=await mediaOptions(db),history=await db.prepare("SELECT revision,published_at FROM cms_builder_history WHERE item_key=? ORDER BY revision DESC LIMIT 10").bind(key).all();
-  return html('<p><a href="'+BASE+'">← Site Builder</a></p><h1>'+esc(isSite?"Desain global":value.title||"Halaman baru")+'</h1><div class="row"><a class="btn sub" href="'+BASE+'/preview?key='+encodeURIComponent(key)+'">Preview tersimpan</a>'+(!isSite&&row?.published_json?'<a href="'+WEB+'/halaman/'+esc(key.slice(5))+'/">Lihat halaman</a>':'')+'</div><form method="post" action="'+BASE+'/save"><div class="editorbar"><b>Editor draft</b><button '+(writable?"":"disabled")+'>Simpan draft</button><a class="btn sub" href="'+BASE+'/preview?key='+encodeURIComponent(key)+'" target="_blank" rel="noopener noreferrer">Buka preview ↗</a></div>'+hidden("key",key)+hidden("revision",rev)+(isSite?siteFields(value,media):pageFields(value,media))+'<button '+(writable?"":"disabled")+'>Simpan draft</button></form><section><h2>Publikasi & versi</h2>'+(!writable?'<p class="muted">Penulisan dikunci.</p>':(row?.draft_json?action("publish","Terbitkan draft",key,rev):"")+(row?.published_json?action("unpublish","Tarik publikasi",key,rev):""))+'<ul>'+history.results.map(h=>'<li>Versi '+h.revision+' — '+new Date(h.published_at).toISOString().slice(0,10)+(writable?action("restore","Pulihkan sebagai draft",key,rev,hidden("oldRevision",h.revision)):"")+'</li>').join("")+'</ul></section>');
+  return html('<p><a href="'+BASE+'">← Site Builder</a></p><h1>'+esc(isSite?"Desain global":value.title||"Halaman baru")+'</h1><div class="row"><a class="btn sub" href="'+BASE+'/preview?key='+encodeURIComponent(key)+'">Preview tersimpan</a>'+(!isSite&&row?.published_json?'<a href="'+WEB+'/halaman/'+esc(key.slice(5))+'/">Lihat halaman</a>':'')+'</div><form id="studio-form" data-preview="'+BASE+'/live-preview" method="post" action="'+BASE+'/save"><div class="editorbar"><b>Editor visual</b><span class="status" id="studio-status" role="status">Draft tersimpan</span><button '+(writable?"":"disabled")+'>Simpan draft</button><a class="btn sub" href="'+BASE+'/preview?key='+encodeURIComponent(key)+'" target="_blank" rel="noopener noreferrer">Buka preview ↗</a></div>'+hidden("key",key)+hidden("revision",rev)+'<div class="studio"><div class="inspector">'+(isSite?siteFields(value,media):pageFields(value,media))+'</div>'+studioCanvas()+'</div><button '+(writable?"":"disabled")+'>Simpan draft</button></form><section><h2>Publikasi & versi</h2>'+(!writable?'<p class="muted">Penulisan dikunci.</p>':(row?.draft_json?action("publish","Terbitkan draft",key,rev):"")+(row?.published_json?action("unpublish","Tarik publikasi",key,rev):""))+'<ul>'+history.results.map(h=>'<li>Versi '+h.revision+' — '+new Date(h.published_at).toISOString().slice(0,10)+(writable?action("restore","Pulihkan sebagai draft",key,rev,hidden("oldRevision",h.revision)):"")+'</li>').join("")+'</ul></section>',200,true);
  }
  if(request.method!=="POST")return error("Tidak ditemukan.",404);
+ if(path===BASE+"/live-preview"){
+  try{
+   const f=await formData(request),key=f.get("key");
+   if(!validKey(key))return error("Kunci halaman tidak valid.");
+   const value=key==="site"?parseSite(f):parsePage(f);
+   serialize(value); // enforce the same limit as a saved draft
+   return await previewValues(db,value,key==="site");
+  }catch(e){return error(e.message||"Preview tidak valid.");}
+ }
  if(!writable)return error("Penulisan builder masih dikunci.",503);
  let f;try{f=await formData(request)}catch(e){return error(e.message,413)}
  const now=Date.now();
