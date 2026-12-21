@@ -1,3 +1,4 @@
+import {parseDesign} from "./design.mjs";
 export const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const SITE_KEY="site";
 export const validSlug=s=>typeof s==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s)&&s.length<=80;
@@ -16,8 +17,9 @@ const link=(f,p)=>({label:str(f.get(p+"label"),80),href:safeLink(f.get(p+"href")
 const links=(f,p,n)=>Array.from({length:n},(_,i)=>link(f,p+i+"_")).filter(x=>x.label&&x.href);
 export const defaultSite=()=>({brand:"Solusi Sertifikat",logo:"",primary:"#172b52",accent:"#0d7490",background:"#ffffff",headerNote:"",footerText:"Solusi Sertifikat",footerLinks:[],menu:[],homeSlug:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}}});
 export const defaultPage=()=>({title:"",description:"",route:"",seoTitle:"",ogTitle:"",ogDescription:"",ogImage:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}},blocks:[]});
-function hero(f){return {title:str(f.get("hero_title"),160),text:str(f.get("hero_text"),1200),image:safeImage(f.get("hero_image")),button:link(f,"hero_button_")}}
-export const BLOCK_TYPES=["text","image","cta","cards","faq","divider"];
+function hero(f){return {title:str(f.get("hero_title"),160),text:str(f.get("hero_text"),1200),image:safeImage(f.get("hero_image")),button:link(f,"hero_button_"),design:parseDesign(f,"hero_")}}
+export const MAX_BLOCKS=24;
+export const BLOCK_TYPES=["text","image","split","cta","cards","faq","gallery","stats","quote","divider"];
 export function parseSite(f){
  const s=defaultSite();
  const menu=Array.from({length:8},(_,i)=>({...link(f,"nav"+i+"_"),children:links(f,"nav"+i+"_child",3)})).filter(x=>x.label&&(x.href||x.children.length));
@@ -28,9 +30,9 @@ export const legacyRoute=v=>{const s=String(v??"").trim().replace(/\/$/,"");retu
 export function parsePage(f){
  const title=str(f.get("title"),160);if(!title)throw Error("Judul wajib diisi.");
  const blocks=[];
- for(let i=0;i<12;i++){
+ for(let i=0;i<MAX_BLOCKS;i++){
   const p="block"+i+"_",type=f.get(p+"type");if(!BLOCK_TYPES.includes(type))continue;
-  blocks.push({type,title:str(f.get(p+"title"),160),text:str(f.get(p+"text"),6000),image:safeImage(f.get(p+"image")),button:link(f,p+"button_"),items:Array.from({length:3},(_,j)=>({title:str(f.get(p+"item"+j+"_title"),120),text:str(f.get(p+"item"+j+"_text"),1000)})).filter(x=>x.title||x.text)});
+  blocks.push({type,title:str(f.get(p+"title"),160),text:str(f.get(p+"text"),6000),image:safeImage(f.get(p+"image")),button:link(f,p+"button_"),design:parseDesign(f,p),items:Array.from({length:3},(_,j)=>({title:str(f.get(p+"item"+j+"_title"),120),text:str(f.get(p+"item"+j+"_text"),1000),image:safeImage(f.get(p+"item"+j+"_image"))})).filter(x=>x.title||x.text||x.image)});
  }
  const route=legacyRoute(f.get("route"));if(String(f.get("route")||"").trim()&&!route)throw Error("URL halaman lama tidak diizinkan.");
  return {title,description:str(f.get("description"),300),route,seoTitle:str(f.get("seoTitle"),160),ogTitle:str(f.get("ogTitle"),160),ogDescription:str(f.get("ogDescription"),300),ogImage:safeImage(f.get("ogImage")),hero:hero(f),blocks};

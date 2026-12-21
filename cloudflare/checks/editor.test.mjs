@@ -41,7 +41,8 @@ test("editorial lifecycle, pause, stale revisions and draft isolation",async()=>
  const editUrl=new URL("https://cms.test/admin/cms/builder/edit?key="+encodeURIComponent(key));
  const edit=await builderAdmin(new Request(editUrl),env,"test@example.test",editUrl);
  const editMarkup=await edit.text();
- assert.match(editMarkup,/sandbox=""/);
+ assert.match(editMarkup,/sandbox="allow-same-origin"/);
+ assert.doesNotMatch(editMarkup,/sandbox="[^"]*allow-scripts/);
  assert.match(editMarkup,/data-device="phone"/);
  assert.match(editMarkup,/data-move="up"/);
  const nonce=editMarkup.match(/<script nonce="([a-z0-9-]+)">/)[1];
@@ -107,4 +108,26 @@ test("compose preserves legacy detail routes, rejects unsafe slugs and opaque re
  assert.equal(initialPage("layanan",{title:"CV",slug:"cv"}).route,"/layanan/cv");
  assert.throws(()=>initialPage("post",{title:"Bad",slug:"../admin"}));
  assert.equal((await compose(new Request("https://test.invalid/admin/cms/compose",{method:"POST"}),{},"actor")).status,403);
+});
+test("templates and atomic direct publishing preserve previous version and reject unpublished images",async()=>{
+ const db=new DatabaseSync(":memory:");
+ for(const path of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_snapshot.sql","builder/schema.sql"])db.exec(readFileSync(new URL("../"+path,import.meta.url),"utf8"));
+ db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',1,0,0,'verified',1);UPDATE cms_builder_settings SET paused=0");
+ function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
+ const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true",ASSETS:{fetch:()=>new Response("legacy",{status:404})}};
+ const post=async(action,fields)=>{const url=new URL("https://cms.test/admin/cms/builder/"+action),body=new URLSearchParams(fields);return builderAdmin(new Request(url,{method:"POST",headers:{Origin:url.origin,"Content-Length":String(body.toString().length)},body}),env,"test@example.test",url)};
+ try{
+  assert.equal((await post("create",{slug:"service",title:"Layanan",template:"service"})).status,303);
+  const key="page:service",row=()=>db.prepare("SELECT * FROM cms_builder_items WHERE key=?").get(key);
+  assert.deepEqual(JSON.parse(row().draft_json).blocks.map(b=>b.type),["text","cards","faq","cta"]);
+  assert.equal((await site.fetch(new Request("https://www.solusi-sertifikat.com/halaman/service/"),env)).status,404);
+  const fields={key,revision:1,title:"Public version",intent:"publish",block0_type:"split",block0_design_padding:"64"};
+  assert.equal((await post("save",fields)).status,303);assert.equal(row().draft_json,null);assert.equal(JSON.parse(row().published_json).title,"Public version");
+  assert.equal((await post("save",{...fields,revision:2,title:"Update",block0_image:"/cms-media/12345678-1234-4123-8123-123456789abc.jpg"})).status,409);
+  assert.equal(row().revision,2);
+  assert.equal((await post("save",{...fields,revision:2,title:"Updated version"})).status,303);
+  assert.equal(JSON.parse(db.prepare("SELECT published_json FROM cms_builder_history WHERE item_key=?").get(key).published_json).title,"Public version");
+  assert.equal((await post("save",{...fields,revision:2,title:"Stale update"})).status,409);
+  assert.match(await (await site.fetch(new Request("https://www.solusi-sertifikat.com/halaman/service/"),env)).text(),/Updated version/);
+ }finally{db.close()}
 });

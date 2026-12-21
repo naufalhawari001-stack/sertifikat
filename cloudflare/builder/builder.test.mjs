@@ -71,3 +71,13 @@ test("sitemap combines legacy and published builder paths without duplicate or d
  assert.match(xml,/halaman\/baru\//);assert.doesNotMatch(xml,/\/admin|draft/);
  assert.ok(reads.every(s=>s.includes("published_json")&&!s.includes("draft_json")));
 });
+
+test("design system renders safe responsive tokens and all component types, without edit hints on public pages",()=>{
+ const f=new URLSearchParams({title:"Studio",hero_title:"Hero",hero_design_position:"left",hero_design_padding:"100"});
+ const specs=[["text","Text"],["image","Image"],["split","Split"],["cta","CTA"],["cards","Cards"],["faq","FAQ"],["gallery","Gallery"],["stats","Stats"],["quote","Quote"],["divider","Divider"]];
+ specs.forEach(([type,title],i)=>{f.set("block"+i+"_type",type);f.set("block"+i+"_title",title);f.set("block"+i+"_text","Description");f.set("block"+i+"_image","/logo-ss-long.png");f.set("block"+i+"_item0_image","/logo-ss-long.png");f.set("block"+i+"_item0_title","Item");f.set("block"+i+"_item0_text","Value")});
+ f.set("block0_design_padding","64");f.set("block0_design_mobilePadding","22");f.set("block0_design_background","#111111");f.set("block0_design_surface","custom");f.set("block0_design_align","center");f.set("block0_design_radius","99");f.set("block0_design_foreground","red;position:fixed");
+ const p=parsePage(f);assert.equal(p.blocks.length,10);assert.deepEqual(p.blocks[0].design,{align:"center",surface:"custom",padding:64,mobilePadding:22,background:"#111111"});
+ const publicHTML=renderPage(p,defaultSite());assert.match(publicHTML,/--d-padding:64px;--d-mobile-padding:22px;--d-custom-bg:#111111/);assert.match(publicHTML,/split-layout/);assert.match(publicHTML,/gallery-grid/);assert.match(publicHTML,/stats-grid/);assert.match(publicHTML,/quote-panel/);assert.doesNotMatch(publicHTML,/data-studio-node=|data-studio-field=|red;position:fixed/);
+ const preview=renderPage(p,defaultSite(),{preview:true});assert.match(preview,/data-studio-node="block-0"/);assert.match(preview,/data-studio-field="title"/);assert.doesNotMatch(preview,/<script/);
+});

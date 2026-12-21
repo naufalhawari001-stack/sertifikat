@@ -47,17 +47,57 @@ try{
  await frame.getByRole("heading",{name:"Blok B",exact:true}).waitFor({timeout:12000});
  const headings=await frame.locator("main h2").allTextContents();
  assert.deepEqual(headings,["Blok B","Blok A"]);
+ // Choose from actual visual canvas and directly edit the heading.
+ await frame.getByRole("heading",{name:"Blok B",exact:true}).dblclick();
+ const editing=frame.locator('[data-studio-field="title"][contenteditable="true"]');
+ await editing.fill("Blok B visual");
+ await editing.press("Enter");
+ await frame.getByRole("heading",{name:"Blok B visual",exact:true}).waitFor();
+ assert.equal(await page.locator('input[name="block0_title"]').inputValue(),"Blok B visual");
+ await frame.getByRole("heading",{name:"Blok B visual",exact:true}).click();
+ await page.getByRole("button",{name:"Desain",exact:true}).click();
+ await page.locator('select[name="block0_design_surface"]').selectOption("soft");
+ await page.locator('select[name="block0_design_align"]').selectOption("center");
+ await page.locator('input[name="block0_design_padding"]').fill("64");
+ await page.locator('input[name="block0_design_mobilePadding"]').fill("22");
+ await frame.locator('[data-studio-node="block-0"].d-surface-soft.d-align-center').waitFor();
+ await frame.locator('[data-studio-node="block-0"]').evaluate(el=>{if(getComputedStyle(el).paddingTop!=="64px")throw Error("Wrong desktop spacing")});
+ // Duplicate, undo, redo and remove using the layer inspector.
+ await page.getByRole("button",{name:"Konten",exact:true}).click();
+ await page.locator('[data-block]:not([hidden]) [data-duplicate]').click();
+ assert.equal(await page.locator("#block-count").textContent(),"3 / 24 blok");
+ await page.getByRole("button",{name:"Urungkan",exact:true}).click();
+ assert.equal(await page.locator("#block-count").textContent(),"2 / 24 blok");
+ await page.getByRole("button",{name:"Ulangi",exact:true}).click();
+ assert.equal(await page.locator("#block-count").textContent(),"3 / 24 blok");
+ await page.locator('[data-select-node="block-1"]').click();
+ page.once("dialog",dialog=>dialog.accept());
+ await page.locator('[data-block]:not([hidden]) [data-remove]').click();
+ assert.equal(await page.locator("#block-count").textContent(),"2 / 24 blok");
  await page.getByRole("button",{name:"Ponsel"}).click();
  assert.equal(await page.locator("#studio-preview").evaluate(el=>el.style.width),"390px");
- assert.equal(await page.locator("#studio-preview").getAttribute("sandbox"),"");
+ await frame.locator('[data-studio-node="block-0"].d-surface-soft').waitFor();
+ await frame.locator('[data-studio-node="block-0"]').evaluate(el=>{if(getComputedStyle(el).paddingTop!=="22px")throw Error("Wrong mobile spacing")});
+ await page.getByRole("button",{name:"Perkecil",exact:true}).click();
+ await page.getByRole("button",{name:"Pas",exact:true}).click();
+ assert.equal(await page.locator("#studio-preview").getAttribute("sandbox"),"allow-same-origin");
  assert.equal(db.prepare("SELECT revision FROM cms_builder_items WHERE key='page:visual-test'").get().revision,1);
  await page.getByRole("button",{name:"Simpan draft"}).first().click();
  await page.getByText("Draft tersimpan",{exact:true}).waitFor();
  const record=db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key='page:visual-test'").get();
  const saved=JSON.parse(record.draft_json);
- assert.deepEqual(saved.blocks.map(b=>b.title),["Blok B","Blok A"]);
+ assert.deepEqual(saved.blocks.map(b=>b.title),["Blok B visual","Blok A"]);
+ assert.equal(saved.blocks[0].design.padding,64);assert.equal(saved.blocks[0].design.mobilePadding,22);
  assert.equal(saved.title,"Judul live");
  assert.equal(record.published_json,null);
+ // Publish unsaved edits directly; no extra manual save is needed.
+ await page.locator('input[name="title"]').fill("Terbit langsung");
+ page.once("dialog",dialog=>dialog.accept());
+ await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
+ await page.getByText("Halaman diterbitkan",{exact:true}).waitFor();
+ const publishedPage=db.prepare("SELECT published_json,draft_json FROM cms_builder_items WHERE key='page:visual-test'").get();
+ assert.equal(JSON.parse(publishedPage.published_json).title,"Terbit langsung");
+ assert.equal(publishedPage.draft_json,null);
  const sidebar=page.locator("[data-cms-sidebar]");
  const allLinks=await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href")));
  for(const name of ["Dashboard","Artikel & berita","Halaman & Site Builder","Pustaka media","Menu & navigasi","Desain & pengaturan","Statistik","Arsip migrasi","Artikel & berita"]){
@@ -104,5 +144,5 @@ try{
  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
- console.log("Visual studio: sandbox live preview, block insertion/reorder, mobile device and draft isolation passed");
+ console.log("Visual studio: selectable canvas, inline editing, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
 }finally{await browser?.close();server.close();db.close()}
