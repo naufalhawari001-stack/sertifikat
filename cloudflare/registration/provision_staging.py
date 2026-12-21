@@ -40,12 +40,47 @@ def api(path, method="GET", data=None):
         fail(f"Cloudflare {method} {path}: unsuccessful")
     return out
 
-def provision():
+def verify_account():
     account = api("")["result"]
     if account.get("id") != ACCOUNT:
         fail("Account identity does not match dedicated Solusi Sertifikat account")
     print("Verified dedicated account", flush=True)
 
+def provision_d1():
+    verify_account()
+    dbs = api("/d1/database?name=" + DB)["result"]
+    if not isinstance(dbs, list):
+        fail("Unexpected D1 listing")
+    matches = [d for d in dbs if d.get("name") == DB]
+    if len(matches) > 1:
+        fail("Duplicate database names; stop for inspection")
+    if not matches:
+        database = api("/d1/database", "POST", {"name": DB, "primary_location_hint": "apac"})["result"]
+        print("Created dedicated D1 database", flush=True)
+    else:
+        database = matches[0]
+        print("Dedicated D1 database already exists", flush=True)
+    uuid = database.get("uuid", "")
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", uuid):
+        fail("Invalid database identifier")
+    print("D1 database ID: " + uuid, flush=True)
+    (ROOT / ".staging-db-id").write_text(uuid)
+    config = f'''name = "solusi-sertifikat-registration"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+[[d1_databases]]
+binding = "DB"
+database_name = "{DB}"
+database_id = "{uuid}"
+migrations_dir = "migrations"
+'''
+    (ROOT / ".wrangler.d1.toml").write_text(config)
+
+def provision_storage():
+    verify_account()
+    uuid = (ROOT / ".staging-db-id").read_text().strip()
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", uuid):
+        fail("Invalid staged D1 ID")
     # Stop instead of touching other buckets or risking shared storage consumption.
     buckets = api("/r2/buckets")["result"]
     if not isinstance(buckets, dict) or not isinstance(buckets.get("buckets"), list):
@@ -67,22 +102,6 @@ def provision():
     if isinstance(storage, str) and storage.lower() != "standard":
         fail("R2 storage class must remain Standard")
 
-    dbs = api("/d1/database?name=" + DB)["result"]
-    if not isinstance(dbs, list):
-        fail("Unexpected D1 listing")
-    matches = [d for d in dbs if d.get("name") == DB]
-    if len(matches) > 1:
-        fail("Duplicate database names; stop for inspection")
-    if not matches:
-        database = api("/d1/database", "POST", {"name": DB, "primary_location_hint": "apac"})["result"]
-        print("Created dedicated D1 database", flush=True)
-    else:
-        database = matches[0]
-        print("Dedicated D1 database already exists", flush=True)
-    uuid = database.get("uuid", "")
-    if not re.fullmatch(r"[0-9a-fA-F-]{36}", uuid):
-        fail("Invalid database identifier")
-    print("D1 database ID: " + uuid, flush=True)
     subdomain = api("/workers/subdomain")["result"].get("subdomain", "")
     if not re.fullmatch(r"[a-z0-9-]+", subdomain):
         fail("Workers subdomain not configured")
@@ -129,4 +148,6 @@ def smoke():
     print("Staging URL: "+base,flush=True)
 
 if __name__=="__main__":
-    smoke() if len(sys.argv)>1 and sys.argv[1]=="smoke" else provision()
+    if len(sys.argv)!=2 or sys.argv[1] not in ("d1","storage","smoke"):
+        fail("Use d1, storage or smoke")
+    {"d1":provision_d1,"storage":provision_storage,"smoke":smoke}[sys.argv[1]]()
