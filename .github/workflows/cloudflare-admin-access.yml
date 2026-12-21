@@ -107,3 +107,5 @@ jobs:
           PY
 
 # Run after administrator email secret has been configured.
+
+# Retry after repository secret confirmation.
