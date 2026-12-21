@@ -1,0 +1,110 @@
+name: Build and verify Cloudflare production candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "scripts/production_export.py"]
+permissions:
+  contents: read
+concurrency:
+  group: sertifikat-site-release
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Builder tests
+        run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
+      - name: Prepare verified published data (no Sanity requests)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: |
+          sed -i 's/solusi-sertifikat-site.naufalhawari001.workers.dev/www.solusi-sertifikat.com/g' scripts/cloudflare_static_preview.py
+          python3 scripts/cloudflare_static_preview.py
+      - name: Install dependencies and produce static website
+        env:
+          SKIP_ENV_VALIDATION: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.9 --activate
+          pnpm install --frozen-lockfile
+          pnpm add --save-exact groq-js@1.14.0
+          node scripts/cloudflare_static_overlay.mjs
+          pnpm run build
+          test -f out/index.html
+          test -f out/pendaftaran/index.html
+          test ! -d out/studio
+          cp public/_headers out/_headers
+          python3 scripts/cloudflare_builder_beacon.py
+          sed -i '/X-Robots-Tag/d' out/_headers
+          python3 scripts/production_export.py
+      - name: Deploy candidate without changing DNS or routes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          cat > .wrangler.site-preview.toml <<'EOF'
+          name = "solusi-sertifikat-site"
+          main = "cloudflare/site/production.mjs"
+          compatibility_date = "2026-01-01"
+          workers_dev = true
+          preview_urls = false
+          [assets]
+          directory = "./out"
+          binding = "ASSETS"
+          run_worker_first = ["/*", "!/_next/static/*", "!/migrated-media/*"]
+          [[d1_databases]]
+          binding = "CMS_DB"
+          database_name = "sertifikat-cms"
+          database_id = "0896659a-24cd-46ba-91b0-a4a20131aa0a"
+          [[r2_buckets]]
+          binding = "CMS_MEDIA"
+          bucket_name = "sertifikat-cms-media-private"
+          EOF
+          npx --yes wrangler@4 deploy --config .wrangler.site-preview.toml
+      - name: Smoke test site and analytics script
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, time, json
+          base="https://solusi-sertifikat-site.naufalhawari001.workers.dev"
+          req=lambda path,**kw: urllib.request.Request(base+path,headers={"User-Agent":"SolusiSertifikat-Staging-Smoke/1.0",**kw.pop("headers",{})},**kw)
+          for attempt in range(6):
+              try:
+                  with urllib.request.urlopen(req("/_ss/design"),timeout=20) as r:
+                      obj=json.load(r)
+                      assert isinstance(obj.get("routes"),list)
+                      print("Published design endpoint verified")
+                      break
+              except (urllib.error.URLError, ValueError, AssertionError):
+                  if attempt==5: raise
+                  time.sleep(10)
+          for path in ["/","/berita/","/layanan/","/pendaftaran/","/kontak/","/gallery/","/tentang-kami/","/promo/","/daftar-klien/","/dokumen/","/layanan/pendirian-cv/"]:
+              with urllib.request.urlopen(req(path),timeout=20) as r:
+                  assert r.headers.get("X-Solusi-Site")=="cloudflare",path
+                  assert "/_ss/visit.js" in r.read().decode(),path
+                  assert "noindex" in r.headers.get("X-Robots-Tag",""),path
+                  print("Page verified",path)
+          with urllib.request.urlopen(req("/_ss/visit.js"),timeout=20) as r:
+              assert "javascript" in r.headers.get("Content-Type","")
+              assert b"/_ss/visit" in r.read()
+          for path in ["/halaman/unpublished-probe","/_ss/unknown","/cms-media/12345678-1234-4123-8123-123456789abc.jpg"]:
+              try: urllib.request.urlopen(req(path),timeout=20)
+              except urllib.error.HTTPError as exc: assert exc.code==404,(path,exc.code)
+              else: raise RuntimeError("Unpublished or unknown endpoint unexpectedly served")
+          try: urllib.request.urlopen(req("/_ss/visit",method="POST",headers={"Origin":"https://invalid.example"}),timeout=20)
+          except urllib.error.HTTPError as exc: assert exc.code==403
+          else: raise RuntimeError("Cross origin analytics accepted")
+          print("Builder public boundary and privacy smoke passed; no synthetic visits recorded.")
+          PY
+
