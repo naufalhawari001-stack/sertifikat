@@ -141,7 +141,12 @@ export default {
     // No workers.dev or unapproved hostname bypass.
     if(url.protocol!=="https:"||url.hostname!==env.PUBLIC_HOST)return response({error:"Alamat tidak diizinkan."},403);
     try{
-      if(url.pathname==="/admin/cms"||url.pathname.startsWith("/admin/cms/"))return await cmsAdmin(request,env,await adminIdentity(request,env),url);
+      if(url.pathname==="/admin/cms"||url.pathname.startsWith("/admin/cms/")){
+        const diagnostic={};
+        const actor=await adminIdentity(request,env,diagnostic);
+        if(!actor)return new Response("Akses admin ditolak. Referensi "+diagnostic.code,{status:403,headers});
+        return await cmsAdmin(request,env,actor,url);
+      }
       if(url.pathname==="/admin"||url.pathname.startsWith("/admin/"))return await admin(request,env,url);
       if(url.pathname==="/api/registrations"&&request.method==="POST")return await submit(request,env);
       if((url.pathname==="/"||url.pathname==="/pendaftaran")&&request.method==="GET")return publicForm(url,env,await guard(env));
@@ -155,3 +160,4 @@ export default {
     for(const row of rows.results){try{await env.DB.prepare("UPDATE registrations SET status='cleanup' WHERE id=? AND status IN ('uploading','cleanup')").bind(row.id).run();const current=await env.DB.prepare("SELECT status FROM registrations WHERE id=?").bind(row.id).first();if(current?.status==="cleanup")await cleanup(env,row.id);}catch{/* reservation retained */}}
   }
 };
+

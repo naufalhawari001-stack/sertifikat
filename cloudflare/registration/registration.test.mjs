@@ -71,6 +71,13 @@ test("signed Access JWT permits authorized admin; wrong audience, expired, forge
     assert.equal((await worker.fetch(req(await token({aud:["wrong"]})),env)).status,403);
     assert.equal((await worker.fetch(req(await token({exp:1})),env)).status,403);
     assert.equal((await worker.fetch(req(await token({email:"other@example.test"})),env)).status,403);
+    const cookie=(jwt,extra={})=>new Request(origin+"/admin",{headers:{Cookie:"other=x; CF_Authorization="+jwt,...extra}});
+    assert.equal((await worker.fetch(cookie(valid),env)).status,200);
+    assert.equal((await worker.fetch(cookie(valid,{"Cf-Access-Jwt-Assertion":"invalid"}),env)).status,403);
+    for(const claims of [{iss:"https://other.cloudflareaccess.com"},{aud:"wrong"},{nbf:Date.now()},{email:["admin@example.test"]},{exp:1}]){
+      assert.equal((await worker.fetch(cookie(await token(claims)),env)).status,403);
+    }
     const parts=valid.split(".");parts[2]="AA";assert.equal((await worker.fetch(req(parts.join(".")),env)).status,403);
   }finally{globalThis.fetch=old;}
 });
+

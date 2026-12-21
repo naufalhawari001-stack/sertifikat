@@ -1,24 +1,44 @@
-// Cloudflare Access application JWT: signature, issuer, audience, time, email allowlist.
-const dec=(s)=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+// Only fixed stage codes may leave this verifier. Never log assertions or identity.
+const dec=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+const parse=s=>JSON.parse(new TextDecoder().decode(dec(s)));
 let keyCache;
-export async function adminIdentity(request,env) {
+export async function adminIdentity(request,env,diagnostic={}) {
   try {
-    const issuer=String(env.ACCESS_ISSUER||"").replace(/\/$/,"");
-    if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||!env.ACCESS_AUD||!env.ADMIN_EMAILS)return null;
-    const token=request.headers.get("Cf-Access-Jwt-Assertion")||"";
-    if(token.length>12000)return null;
-    const parts=token.split(".");if(parts.length!==3)return null;
-    const head=JSON.parse(new TextDecoder().decode(dec(parts[0]))),claims=JSON.parse(new TextDecoder().decode(dec(parts[1])));
-    if(head.alg!=="RS256"||typeof head.kid!=="string"||claims.iss!==issuer||!Array.isArray(claims.aud)||!claims.aud.includes(env.ACCESS_AUD)||!Number.isFinite(claims.exp)||claims.exp<=Date.now()/1000||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>Date.now()/1000)))return null;
-    const email=String(claims.email||"").toLowerCase();
-    if(!email||!env.ADMIN_EMAILS.split(",").map(x=>x.trim().toLowerCase()).includes(email))return null;
-    if(!keyCache||keyCache.issuer!==issuer||keyCache.until<Date.now()||!keyCache.keys.some(k=>k.kid===head.kid)){
-      const r=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error"});if(!r.ok)return null;
+    diagnostic.code="A1";
+    const issuer=String(env.ACCESS_ISSUER||"").trim().replace(/\/$/,"");
+    const audience=String(env.ACCESS_AUD||"").trim();
+    if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)||!audience||!env.ADMIN_EMAILS)return null;
+    diagnostic.code="A2";
+    const token=request.headers.get("Cf-Access-Jwt-Assertion")??
+      request.headers.get("Cookie")?.match(/(?:^|;\s*)CF_Authorization=([^;]+)/)?.[1];
+    if(!token||token.length>12000)return null;
+    diagnostic.code="A3";
+    const parts=token.split(".");
+    if(parts.length!==3||parts.some(s=>!/^[A-Za-z0-9_-]+$/.test(s)))return null;
+    const head=parse(parts[0]),claims=parse(parts[1]);
+    if(head.alg!=="RS256"||typeof head.kid!=="string"||!head.kid)return null;
+    diagnostic.code="A4";
+    if(claims.iss!==issuer)return null;
+    diagnostic.code="A5";
+    if(!(Array.isArray(claims.aud)?claims.aud.includes(audience):claims.aud===audience))return null;
+    diagnostic.code="A6";
+    const now=Date.now()/1000;
+    if(!Number.isFinite(claims.exp)||claims.exp<=now||(claims.nbf!==undefined&&(!Number.isFinite(claims.nbf)||claims.nbf>now)))return null;
+    diagnostic.code="A7";
+    if(!keyCache||keyCache.issuer!==issuer||keyCache.until<Date.now()||(!keyCache.keys.some(k=>k.kid===head.kid)&&Date.now()>keyCache.refresh)){
+      const r=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error"});
+      if(!r.ok)return null;
       const json=await r.json();if(!Array.isArray(json.keys))return null;
-      keyCache={issuer,keys:json.keys,until:Date.now()+300000};
+      keyCache={issuer,keys:json.keys,until:Date.now()+300000,refresh:Date.now()+10000};
     }
+    diagnostic.code="A8";
     const jwk=keyCache.keys.find(k=>k.kid===head.kid&&k.kty==="RSA");if(!jwk)return null;
-    const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-    return await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,dec(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]))?email:null;
+    const key=await crypto.subtle.importKey("jwk",{kty:"RSA",n:jwk.n,e:jwk.e},{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+    diagnostic.code="A9";
+    if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,dec(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1])))return null;
+    diagnostic.code="A10";
+    const email=typeof claims.email==="string"?claims.email.toLowerCase():"";
+    if(!email||!env.ADMIN_EMAILS.split(",").map(x=>x.trim().toLowerCase()).includes(email))return null;
+    return email;
   }catch{return null;}
 }
