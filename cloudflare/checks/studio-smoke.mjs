@@ -35,6 +35,9 @@ let browser;
 try{
  browser=await chromium.launch({channel:"chrome",headless:true});
  const page=await browser.newPage({viewport:{width:1600,height:1000}});
+ page.setDefaultTimeout(20000);
+ page.setDefaultNavigationTimeout(30000);
+ page.on("dialog",dialog=>console.log("Browser dialog:",dialog.type()));
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  await page.goto(origin+"/admin/cms/builder");
  await page.locator("input[name=title]").fill("visual test");
@@ -177,6 +180,7 @@ try{
  assert.equal(canvasRecord.draft_json,null);
  console.log("Free canvas: groups, nested content, direct drag/resize, mobile overrides, keyframes, playback, reparenting, draft and publish passed");
  // Advanced authoring checks: actual browser CSS, timeline, tokens, reusable variants, D1 bindings and public interactivity.
+ console.log("Advanced studio: testing bindings and timeline");
  await page.locator('[data-select-node="block-0"]').click();
  await editor.locator('[data-layer-id="'+child.id+'"]').click();
  await editor.locator('[data-bind-text]').selectOption("page.title");
@@ -222,6 +226,7 @@ try{
  const publicChild=page.locator('[data-node-key="'+child.id+'"]');
  await page.getByRole("button",{name:"Tukar panel",exact:true}).click();assert.equal(await publicChild.evaluate(el=>el.hidden),true);
  await page.getByRole("button",{name:"Tukar panel",exact:true}).click();assert.equal(await publicChild.evaluate(el=>el.hidden),false);
+ console.log("Advanced studio: timeline, layout and interaction passed");
  // Import the copied group into the published global library, make a second variant, and set a design token.
  await page.goto(origin+"/admin/cms/builder/edit?key=site&section=symbols");
  await page.locator('[data-symbol-import]').click();
@@ -392,4 +397,4 @@ try{
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
-}finally{await browser?.close();server.close();db.close()}
+}finally{await browser?.close();server.closeAllConnections();server.close();db.close()}

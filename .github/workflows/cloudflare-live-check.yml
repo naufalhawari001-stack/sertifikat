@@ -1,13 +1,16 @@
 name: Check live site and CMS boundaries
 on:
   workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/cloudflare-live-check.yml","cloudflare/checks/**"]
   push:
     branches: [main, feat/cloudflare-total-migration]
     paths: [".github/workflows/cloudflare-live-check.yml","cloudflare/checks/**"]
 permissions:
   contents: read
 jobs:
-  check:
+  editor:
+    name: CMS editor and RBAC regression
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -18,9 +21,25 @@ jobs:
         with:
           node-version: '22'
       - run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
-      - name: Verify production sitemap, media, redirects, OTP and clean Chrome
+      - name: Verify browser workflows with isolated fixture databases
         working-directory: cloudflare/checks
         run: |
           npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
-          node studio-smoke.mjs
-          node live.mjs
+          timeout 180s node users-smoke.mjs
+          timeout 300s node studio-smoke.mjs
+  live:
+    name: Production sitemap, media, OTP boundaries and public browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live production and preview without fixture test dependency
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          timeout 720s node live.mjs
