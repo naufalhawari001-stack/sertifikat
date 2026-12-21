@@ -36,3 +36,5 @@ jobs:
                   except Exception as e:print(host,typ,"DNS check unavailable:",type(e).__name__)
           print("Read-only check complete. No DNS, nameserver or production hosting changes.")
           PY
+
+# Recheck production DNS readiness after user confirmation.
