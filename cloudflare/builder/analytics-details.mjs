@@ -1,0 +1,47 @@
+import {estimateUnique} from "./analytics-collector.mjs";
+import {esc} from "./model.mjs";
+const nf=new Intl.NumberFormat("id-ID");
+const num=x=>nf.format(x),pct=(a,b)=>b?Math.round(a/b*100):0;
+const sourceLabels={"Direct":"Langsung / tanpa rujukan","Internal":"Navigasi internal","Other referral":"Rujukan lainnya","Other campaign":"Kampanye lainnya"};
+const deviceLabels={Desktop:"Desktop",Mobile:"Ponsel",Tablet:"Tablet",Unknown:"Tidak diketahui"};
+const countries=new Intl.DisplayNames(["id"],{type:"region"});
+const label=(type,value)=>type==="country"?(value==="Unknown"?"Tidak diketahui":countries.of(value)||value):type==="region"&&value==="Unknown"?"Tidak diketahui":type==="source"?sourceLabels[value]||value:type==="device"?deviceLabels[value]||value:type==="page"&&value==="/"?"Beranda (/)":value;
+export async function analyticsDetails(db,start,end){
+ const totals=await db.prepare("SELECT COALESCE(SUM(views),0) views,COALESCE(SUM(identified),0) identified,MIN(day) first FROM cms_analytics_dimensions WHERE dimension='page' AND day BETWEEN ? AND ?").bind(start,end).first();
+ const tracked=Number(totals.views),identified=Number(totals.identified);
+ const dimensions={page:[],source:[],device:[],country:[],region:[]};
+ const rows=(await db.prepare("WITH grouped AS (SELECT dimension,value,SUM(views) views FROM cms_analytics_dimensions WHERE day BETWEEN ? AND ? GROUP BY dimension,value), ranked AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY dimension ORDER BY views DESC,value) AS rn FROM grouped) SELECT dimension,value,views FROM ranked WHERE rn<=10 ORDER BY dimension,rn").bind(start,end).all()).results;
+ for(const row of rows)if(Object.hasOwn(dimensions,row.dimension))dimensions[row.dimension].push({value:row.value,label:label(row.dimension,row.value),views:Number(row.views)});
+ const regs=identified?(await db.prepare("SELECT bucket,MAX(rank) rank FROM cms_analytics_unique WHERE day BETWEEN ? AND ? GROUP BY bucket").bind(start,end).all()).results:[];
+ const indonesia=await db.prepare("SELECT COALESCE(SUM(views),0) AS views FROM cms_analytics_dimensions WHERE day BETWEEN ? AND ? AND dimension='country' AND value='ID'").bind(start,end).first();
+ return {tracked,identified,unique:identified&&regs.length?Math.min(identified,estimateUnique(regs)):null,first:totals.first,dimensions,indonesia:Number(indonesia.views)};
+}
+function empty(){return '<div class="an-detail-empty"><span aria-hidden="true">—</span>Belum ada data rinci pada periode ini.</div>'}
+function bars(rows,total,type){
+ if(!rows.length)return empty();
+ const max=Math.max(1,...rows.map(r=>r.views)),remaining=Math.max(0,total-rows.reduce((n,r)=>n+r.views,0));
+ const all=remaining?[...rows,{label:"Lainnya",views:remaining}]:rows;
+ return '<div class="an-detail-rows">'+all.map((r,i)=>'<div class="an-detail-row"><div class="an-detail-name">'+(type==="page"?'<span class="an-detail-rank">'+(i<rows.length?i+1:"•")+'</span>':'')+'<span title="'+esc(r.label)+'">'+esc(r.label)+'</span></div><div class="an-detail-count"><b>'+num(r.views)+'</b><small>'+pct(r.views,total)+'%</small></div><div class="an-detail-track" aria-hidden="true"><i style="width:'+Math.min(100,r.views/max*100).toFixed(1)+'%"></i></div></div>').join("")+'</div>';
+}
+const colors=["#3478ed","#0fa77e","#9670dc","#94a3b8"];
+function devices(rows,total){
+ if(!rows.length)return empty();
+ let at=0;
+ const segments=rows.map((r,i)=>{const from=at;at+=r.views/total*100;return colors[i%colors.length]+" "+from.toFixed(3)+"% "+at.toFixed(3)+"%"});
+ return '<div class="an-device-viz"><div class="an-device-donut" style="background:conic-gradient('+segments.join(",")+')" aria-hidden="true"><div><b>'+num(total)+'</b><small>Tayangan</small></div></div><div class="an-device-list">'+rows.map((r,i)=>'<div><span class="an-dot" style="background:'+colors[i%colors.length]+'"></span><span>'+esc(r.label)+'</span><b>'+num(r.views)+'</b><small>'+pct(r.views,total)+'%</small></div>').join("")+'</div></div>';
+}
+function panel(title,subtitle,body){return '<section class="an-panel"><h2>'+esc(title)+'</h2><p class="an-sub">'+esc(subtitle)+'</p>'+body+'</section>'}
+export function detailPanels(d,r,url){
+ const coverage=pct(d.tracked,r.views);
+ const coverageText=d.tracked?num(d.tracked)+" dari "+num(r.views)+" tayangan memiliki rincian ("+coverage+"%). Data sebelumnya tetap ada di riwayat tayangan.":"Data rincian baru tersedia setelah pembaruan; tayangan sebelumnya tidak memiliki informasi pengunjung, halaman, sumber, lokasi atau perangkat.";
+ return '<section class="an-details"><div class="an-detail-heading"><div><h2>Audiens &amp; akuisisi</h2><p>'+esc(coverageText)+'</p></div><a class="an-export" href="'+url+'?period='+r.period+'&amp;export=detail">Ekspor rincian CSV</a></div><div class="an-detail-grid">'+panel("Halaman terpopuler","10 halaman publik dengan tayangan terbanyak",bars(d.dimensions.page,d.tracked,"page"))+panel("Sumber traffic","Asal tayangan, bukan sesi atau pengguna",bars(d.dimensions.source,d.tracked,"source"))+panel("Perangkat pengunjung","Kategori perangkat dari browser",devices(d.dimensions.device,d.tracked))+panel("Lokasi pengunjung · negara","Lokasi perkiraan berdasarkan koneksi",bars(d.dimensions.country,d.tracked,"country"))+panel("Lokasi Indonesia · provinsi","10 provinsi teratas dari tayangan Indonesia",bars(d.dimensions.region,d.indonesia,"region"))+panel("Cakupan pengunjung unik","Estimasi browser anonim yang menyetujui ID",'<div class="an-unique-details"><strong>'+ (d.unique===null?"—":num(d.unique))+'</strong><span>'+num(d.identified)+' tayangan dengan ID anonim dari '+num(d.tracked)+' tayangan rinci.</span><div class="an-coverage-track"><i style="width:'+pct(d.identified,d.tracked)+'%"></i></div><span>'+pct(d.identified,d.tracked)+'% cakupan pengukuran unik. Browser atau perangkat berbeda dapat dihitung terpisah; pengunjung yang menolak ID tidak dihitung sebagai unik.</span></div>')+'</div></section>';
+}
+export function detailCSV(d){
+ const csv=s=>'"'+String(s).replace(/"/g,'""')+'"';
+ return '\ufeffKategori,Nilai,Tayangan\r\n'+[["Cakupan","Tayangan rinci",d.tracked],["Cakupan","Tayangan dengan ID anonim",d.identified],["Cakupan","Perkiraan pengunjung unik",d.unique??""],...Object.entries(d.dimensions).flatMap(([k,rows])=>rows.map(x=>[k,x.label,x.views]))].map(r=>r.map(csv).join(",")).join("\r\n")+"\r\n";
+}
+export const DETAILS_CSS=`
+.an .an-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}.an .an-kpi:last-child .an-symbol{background:#e8f7f1;color:#10845e}
+.an .an-details{margin:22px 0 17px}.an .an-detail-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.an .an-detail-heading h2{font-size:21px;letter-spacing:-.5px;margin:0 0 5px}.an .an-detail-heading p{color:var(--an-muted);font-size:12px;line-height:1.5;margin:0;max-width:760px}.an .an-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;align-items:stretch}.an .an-detail-grid .an-panel{min-height:185px}.an .an-detail-rows{display:grid;gap:13px;margin-top:16px}.an .an-detail-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px;font-size:13px}.an .an-detail-name{display:flex;align-items:center;min-width:0;gap:8px}.an .an-detail-name span:last-child{overflow-wrap:anywhere;font-weight:600;color:#263c59}.an .an-detail-rank{color:#64748b;background:#f0f4fa;border-radius:6px;min-width:23px;height:23px;display:grid;place-items:center;font-size:11px;flex:none}.an .an-detail-count{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.an .an-detail-count small{color:#64748b;font-size:11px;min-width:31px;text-align:right}.an .an-detail-track{grid-column:1/-1;background:#eef2f8;border-radius:7px;height:6px;overflow:hidden}.an .an-detail-track i{display:block;background:linear-gradient(90deg,#3478ed,#8cb9ff);height:100%;border-radius:7px}.an .an-detail-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;min-height:110px;text-align:center;color:#64748b;font-size:12px}.an .an-detail-empty span{font-size:30px;color:#a3afc0}.an .an-device-viz{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin-top:20px}.an .an-device-donut{width:132px;height:132px;border-radius:50%;display:grid;place-items:center;flex:none}.an .an-device-donut>div{width:102px;height:102px;background:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column}.an .an-device-donut b{font-size:23px}.an .an-device-donut small{font-size:11px;color:#64748b}.an .an-device-list{min-width:130px;flex:1;display:grid;gap:12px;font-size:12px}.an .an-device-list>div{display:grid;grid-template-columns:9px minmax(0,1fr) auto 30px;align-items:center;gap:7px}.an .an-device-list small{text-align:right;color:#64748b}.an .an-dot{height:9px;width:9px;border-radius:3px}.an .an-unique-details{display:grid;gap:9px;padding-top:15px;color:#64748b;font-size:12px;line-height:1.5}.an .an-unique-details>strong{font-size:32px;color:#18253b;line-height:1}.an .an-unique-details .an-coverage-track{margin:1px 0}
+@media(max-width:1350px){.an .an-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:1050px){.an .an-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:760px){.an .an-detail-grid{grid-template-columns:1fr;gap:12px}.an .an-detail-heading{align-items:flex-start}.an .an-detail-grid .an-panel{min-height:170px}.an .an-detail-count{gap:4px}}
+`;
