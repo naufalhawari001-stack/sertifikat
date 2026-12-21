@@ -107,7 +107,9 @@ jobs:
           require(sql("SELECT migration_verified FROM cms_settings WHERE singleton=1")==[{"migration_verified":1}],"CMS not verified")
           require(sql("SELECT state FROM cms_source_snapshot WHERE singleton=1")==[{"state":"verified"}],"Unverified snapshot")
           PYTHON
-      - name: Deploy authenticated Worker with secrets replacing old empty variables
+      - name: Prepare restricted Turnstile widget
+        run: python3 cloudflare/registration/turnstile.py
+      - name: Deploy authenticated Worker and preserve the D1 pause switch
         if: steps.access.outputs.ready == 'true'
         working-directory: cloudflare/registration
         run: |
@@ -121,7 +123,7 @@ jobs:
           keep_vars = false
           [vars]
           PUBLIC_HOST = "solusi-sertifikat-registration.naufalhawari001.workers.dev"
-          REGISTRATION_ENABLED = "false"
+          REGISTRATION_ENABLED = "true"
           CMS_WRITES_ENABLED = "true"
           BUILDER_WRITES_ENABLED = "true"
           R2_BUDGET_BYTES = "1073741824"
@@ -145,7 +147,7 @@ jobs:
           crons = ["17 * * * *"]
           EOF
           npx --yes wrangler@4 deploy --config .wrangler.integrated.toml --secrets-file "$RUNNER_TEMP/solusi-admin-access.json"
-      - name: Confirm anonymous admin requires sign-in and public health remains closed
+      - name: Confirm anonymous Access redirects and registration guard
         if: steps.access.outputs.ready == 'true'
         run: |
           python3 - <<'PY'
@@ -164,6 +166,12 @@ jobs:
               if attempt==9:raise SystemExit("Access redirect not verified; editor remains locked.")
               time.sleep(6)
           with op.open(base+"/health",timeout=15) as r:
-              assert json.load(r)=={"ok":True,"registrationOpen":False}
-          print("Admin login redirect verified; public registration remains closed. Authenticated login still requires the approved administrator.")
+              health=json.load(r)
+              assert health["ok"] and isinstance(health["registrationOpen"],bool)
+          with op.open(base+"/pendaftaran",timeout=15) as r:
+              html=r.read().decode()
+              assert ("data-sitekey=" in html)==health["registrationOpen"]
+              assert "no-store" in r.headers["Cache-Control"]
+          print("Registration accepting applications:",health["registrationOpen"])
+          print("Admin redirect and registration controls verified.")
           PY
