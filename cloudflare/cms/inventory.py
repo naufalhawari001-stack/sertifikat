@@ -63,8 +63,10 @@ def inventory():
                     traverse(d)
     except urllib.error.HTTPError as err:
         raise SystemExit(f"Sanity export failed: HTTP {err.code}. Check read-only token.") from None
-    except (ValueError,OSError,TypeError):
-        raise SystemExit("Sanity export could not be safely inventoried. No content migrated.") from None
+    except (ValueError,OSError,TypeError) as err:
+        safe_reasons=["Nesting limit","Export exceeds inventory safety limit; use offline export.","Unexpected export record","Invalid or duplicate document","Asset size metadata missing"]
+        reason=str(err) if str(err) in safe_reasons else type(err).__name__
+        raise SystemExit(f"Sanity inventory stopped: {reason}. No content migrated.") from None
     missing=len(refs-assets.keys()); size=sum(assets.values())
     print("Inventory only; no data copied or deleted.")
     print("Scope: authenticated" if token else "Scope: public-only; not a complete export")
