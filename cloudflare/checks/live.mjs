@@ -34,9 +34,26 @@ try{
    const page=await browser.newPage();
    page.on("pageerror",e=>failures.push([host,e.name,e.message.slice(0,140)]));
    const scripts=new Set();
+   page.on("response",r=>{
+     const url=new URL(r.url());
+     if(url.origin===host && (r.request().resourceType()==="script" || url.pathname==="/_ss/registration-status") && r.status()>=400)
+       failures.push([url.pathname,r.status()]);
+   });
    page.on("request",r=>{if(r.resourceType()==="script")scripts.add(new URL(r.url()).pathname)});
    for(const path of ["/","/berita/","/layanan/","/pendaftaran/","/kontak/"]){
      const response=await page.goto(host+path,{waitUntil:"networkidle"});
+     if(host===base&&path==="/pendaftaran/"){
+       const state=await (await get(base+"/_ss/registration-status")).json();
+       const status=page.locator("main [role=status]").first();
+       const label=state.open?"Pendaftaran dibuka":"Pendaftaran sedang ditutup";
+       await page.getByText(label,{exact:false}).first().waitFor({timeout:12000}).catch(()=>failures.push("status not rendered"));
+       console.log("Public status",await status.textContent({timeout:3000}).catch(()=>"missing"));
+       const program=page.getByRole("combobox",{name:"Skema dan program"});
+       await program.selectOption({label:"Pengawas Operasional Pertama (POP)"});
+       const button=page.getByRole("button",{name:state.open?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
+       if(await button.count()!==1||await button.isEnabled()!==state.open)failures.push("registration form gate mismatch");
+       if(await page.locator("input[name=nik],input[type=file]").count())failures.push("sensitive fields rendered on public selector");
+     }
      if(!response.ok())failures.push(host+path);
    }
    console.log(host,"scripts",scripts.size,"public.js",Array.from(scripts).filter(x=>x.endsWith("/public.js")));
