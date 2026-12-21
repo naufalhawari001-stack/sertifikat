@@ -1,5 +1,8 @@
 name: Synchronize Content Studio OTP allowlist
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/cloudflare-cms-access-sync.yml", "scripts/sync_cms_access.py"]
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
