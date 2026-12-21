@@ -10,6 +10,19 @@ export default {async fetch(request,env){
     return Response.redirect("https://"+(staging?stage:www)+u.pathname+u.search,308);
   }
   if(/^\/(admin|api|studio)(\/|$)/i.test(u.pathname))return new Response(null,{status:404});
+  if(u.pathname==="/_ss/registration-status"){
+    const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"};
+    if(request.method!=="GET")return new Response(null,{status:405,headers});
+    try{
+      const health=await env.REGISTRATION.fetch("https://solusi-sertifikat-registration.naufalhawari001.workers.dev/health",{redirect:"manual"});
+      if(health.ok){
+        const state=await health.json();
+        if(state.ok===true&&typeof state.registrationOpen==="boolean")
+          return Response.json({open:state.registrationOpen},{headers});
+      }
+    }catch{}
+    return new Response(null,{status:503,headers});
+  }
   let r;
   if(u.pathname==="/robots.txt"){
     r=new Response(staging?"User-agent: *\nDisallow: /\n":"User-agent: *\nAllow: /\nDisallow: /_ss/\nSitemap: https://"+www+"/sitemap.xml\n",{headers:{"Content-Type":"text/plain; charset=utf-8"}});

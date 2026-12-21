@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/cloudflare-total-migration]
-    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "scripts/production_export.py"]
+    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "scripts/production_export.py", "components/RegistrationForm.tsx"]
 permissions:
   contents: read
 concurrency:
@@ -64,6 +64,9 @@ jobs:
           directory = "./out"
           binding = "ASSETS"
           run_worker_first = ["/*", "!/_next/static/*", "!/migrated-media/*"]
+          [[services]]
+          binding = "REGISTRATION"
+          service = "solusi-sertifikat-registration"
           [[d1_databases]]
           binding = "CMS_DB"
           database_name = "sertifikat-cms"
