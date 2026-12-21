@@ -7,8 +7,8 @@ for f in sorted(out.rglob("index.html")):
     path=f.parent.relative_to(out).as_posix()
     if path in ("404","_not-found") or path.startswith("_"): continue
     page=f.read_text()
-    if any(x in page for x in ["cdn.sanity.io","solusi-sertifikat-web-preview.","BEGIN PRIVATE KEY"]):
-        raise SystemExit("Legacy reference or private data in "+str(f))
+    if (invalid := [x for x in ["cdn.sanity.io","solusi-sertifikat-web-preview.","BEGIN PRIVATE KEY"] if x in page]):
+        raise SystemExit("Forbidden reference "+invalid[0]+" in "+str(f))
     url="https://www.solusi-sertifikat.com/"+("" if path=="." else path+"/")
     if 'rel="canonical"' not in page:
         page=page.replace("</head>",'<link rel="canonical" href="'+escape(url)+'"/></head>',1)

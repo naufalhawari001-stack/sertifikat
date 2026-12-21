@@ -28,7 +28,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
         run: |
-          sed -i 's/solusi-sertifikat-site.naufalhawari001.workers.dev/www.solusi-sertifikat.com/g' scripts/cloudflare_static_preview.py
+          sed -i 's/solusi-sertifikat-web-preview.naufalhawari001.workers.dev/www.solusi-sertifikat.com/g' scripts/cloudflare_static_preview.py
           python3 scripts/cloudflare_static_preview.py
       - name: Install dependencies and produce static website
         env:
