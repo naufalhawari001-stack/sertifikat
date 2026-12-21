@@ -42,12 +42,10 @@ jobs:
           SANITY_PROJECT_ID: "zf9y0slv"
           SANITY_DATASET: "production"
           SANITY_API_VERSION: "2024-01-01"
-          SANITY_READ_TOKEN: ${{ secrets.SANITY_API_TOKEN }}
         run: python3 inventory.py
-      - name: Copy and verify private Sanity snapshot (no publication or DNS change)
+      - name: Copy and verify public-content snapshot into private storage
         working-directory: cloudflare/cms
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
-          SANITY_READ_TOKEN: ${{ secrets.SANITY_API_TOKEN }}
         run: python3 copy_snapshot.py

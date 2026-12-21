@@ -1,4 +1,4 @@
-"""Authenticated, private, restart-safe initial snapshot copy; no production cutover."""
+"""Public-only, private, restart-safe initial snapshot copy; no production cutover."""
 import collections
 import hashlib
 import json
@@ -130,14 +130,13 @@ def provision_bucket():
 def object_url(key):
     return BASE+"/r2/buckets/"+BUCKET+"/objects/"+urllib.parse.quote(key,safe="")
 def copy():
-    token=os.environ.get("SANITY_READ_TOKEN","").strip()
-    require(bool(token),"Authenticated Sanity token missing.")
-    require(token.isascii() and not any(c.isspace() for c in token) and not token.startswith(("SANITY_API_TOKEN=","SANITY_READ_TOKEN=","Bearer ")) and token[0] not in ('"',"'"),"Invalid Sanity token format.")
     cloud_token=os.environ.get("CLOUDFLARE_API_TOKEN","")
     require(bool(cloud_token),"Cloudflare token missing.")
-    raw=request(f"https://{PROJECT}.api.sanity.io/v{VERSION}/data/export/{DATASET}",{"Authorization":"Bearer "+token},limit=MAX_JSON)
+    # User explicitly selected published/public content only. Never use Sanity credentials.
+    raw=request(f"https://{PROJECT}.api.sanity.io/v{VERSION}/data/export/{DATASET}",limit=MAX_JSON)
     records,assets,groups,states,digest,size=plan(raw)
-    print(f"Authenticated snapshot: {len(records)} source records, {len(groups)} CMS documents, {len(assets)} assets, {size} bytes; states {dict(states)}.",flush=True)
+    require(states.get("draft",0)==0 and states.get("release_versions",0)==0 and all(not k.startswith(("drafts.","versions.")) for k in records),"Public snapshot unexpectedly contains nonpublic variants. Stop.")
+    print(f"Public-only snapshot: {len(records)} source records, {len(groups)} CMS documents, {len(assets)} assets, {size} bytes. Drafts excluded.",flush=True)
     verify_account()
     matches=api("/d1/database?name=sertifikat-cms")["result"]
     require(len(matches)==1 and matches[0].get("uuid")==DB_ID,"Unexpected CMS D1 target.")
