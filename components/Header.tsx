@@ -8,26 +8,7 @@ import {
   FaInstagram, FaLinkedinIn, FaYoutube, FaChevronDown, FaBars, FaTimes 
 } from 'react-icons/fa';
 
-const trainingSchemes = [
-  {
-    name: "Skema Kemnaker",
-    courses: ["Ahli K3 Umum", "Petugas P3K"],
-  },
-  {
-    name: "Skema BNSP",
-    courses: [
-      "Pengawas Operasional Pertama (POP)",
-      "Pengawas Operasional Madya (POM)",
-      "Pengawas Operasional Utama (POU)",
-    ],
-  },
-];
-
-function trainingWhatsApp(scheme: string, course: string) {
-  return `https://wa.me/6289527862303?text=${encodeURIComponent(
-    `Halo Admin Solusi Sertifikat, saya ingin mendaftar training dan uji kompetensi ${scheme} - ${course}. Mohon informasi jadwal, persyaratan, dan biaya. Terima kasih.`
-  )}`;
-}
+import { trainingSchemes, registrationHref } from "~/lib/training-registration";
 
 export default function Header() {
   const [currentDate, setCurrentDate] = useState("");
@@ -166,13 +147,13 @@ export default function Header() {
                     <div key={scheme.name} className="px-5 py-4 border-b border-gray-600/50">
                       <span className="block text-xs font-extrabold text-[#4ade80] uppercase tracking-widest mb-2">{scheme.name}</span>
                       {scheme.courses.map((course) => (
-                        <a key={course} href={trainingWhatsApp(scheme.name, course)} target="_blank" rel="noopener noreferrer" onClick={() => setIsTrainingMenuOpen(false)} className="block rounded px-1 py-2 text-sm text-white hover:text-[#4ade80] focus:text-[#4ade80]">
+                        <Link key={course} href={registrationHref(course)} onClick={() => setIsTrainingMenuOpen(false)} className="block rounded px-1 py-2 text-sm text-white hover:text-[#4ade80] focus:text-[#4ade80]">
                           {course}
-                        </a>
+                        </Link>
                       ))}
                     </div>
                   ))}
-                  <p className="px-5 py-3 text-xs font-medium text-gray-300">Pendaftaran melalui WhatsApp</p>
+                  <Link href="/pendaftaran" onClick={() => setIsTrainingMenuOpen(false)} className="block px-5 py-3 text-sm font-bold text-white hover:bg-white/10 hover:text-[#4ade80]">Pendaftaran</Link>
                 </div>
               )}
             </div>
@@ -233,13 +214,13 @@ export default function Header() {
                           <div key={scheme.name}>
                             <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-green-700">{scheme.name}</p>
                             {scheme.courses.map((course) => (
-                              <a key={course} href={trainingWhatsApp(scheme.name, course)} target="_blank" rel="noopener noreferrer" onClick={() => setIsMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-green-600">
+                              <Link key={course} href={registrationHref(course)} onClick={() => setIsMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-green-600">
                                 {course}
-                              </a>
+                              </Link>
                             ))}
                           </div>
                         ))}
-                        <p className="text-xs font-normal text-gray-500">Pendaftaran melalui WhatsApp</p>
+                        <Link href="/pendaftaran" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-base font-bold text-green-700 hover:text-green-600">Pendaftaran</Link>
                       </div>
                     </details>
                     <Link href="/promo" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">PROMO</Link>
