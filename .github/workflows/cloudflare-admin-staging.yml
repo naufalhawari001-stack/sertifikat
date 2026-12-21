@@ -71,12 +71,14 @@ jobs:
               def redirect_request(self, req, fp, code, msg, headers, newurl):
                   return None
           opener=urllib.request.build_opener(NoRedirect())
+          opener.addheaders=[("User-Agent","SolusiSertifikat-Staging-Smoke/1.0"),("Accept","application/json")]
           for i in range(10):
               try:
                   with opener.open(base+"/health",timeout=10) as response:
                       assert json.load(response)=={"ok":True,"registrationOpen":False}
                   break
-              except (urllib.error.URLError, TimeoutError):
+              except (urllib.error.URLError, TimeoutError) as exc:
+                  print("Health attempt",i+1, "status:",getattr(exc,"code",type(exc).__name__))
                   if i==9: raise
                   time.sleep(5)
           for path in ["/admin","/admin/cms","/admin/cms/list?type=post","/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP"]:
