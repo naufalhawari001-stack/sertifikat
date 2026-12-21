@@ -1,0 +1,38 @@
+name: Check migration dependencies without changing resources
+on:
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-cutover-check.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check Turnstile availability and private export configuration
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCESS: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
+          TURNSTILE: ${{ secrets.CLOUDFLARE_TURNSTILE_TOKEN }}
+          SITE: ${{ secrets.TURNSTILE_SITE_KEY }}
+          KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          CMS: ${{ secrets.SANITY_API_READ_TOKEN }}
+          READ: ${{ secrets.SANITY_READ_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error
+          base="https://api.cloudflare.com/client/v4/accounts/f7d4e47cc81ad1a21981b162efa54ded"
+          for name in ["TURNSTILE","CF","ACCESS"]:
+              if not os.environ[name]:continue
+              req=urllib.request.Request(base+"/challenges/widgets",headers={"Authorization":"Bearer "+os.environ[name]})
+              try:
+                  with urllib.request.urlopen(req,timeout=15) as response:
+                      widgets=json.load(response)["result"]
+                      print(name,"widget inventory accessible",len(widgets),"matching hostname",sum("solusi-sertifikat-registration.naufalhawari001.workers.dev" in w.get("domains",[]) for w in widgets))
+              except urllib.error.HTTPError as e:print(name,"widget inventory status",e.code)
+          print("Configured widget pair",bool(os.environ["KEY"] and os.environ["SITE"]))
+          print("Configured private export",bool(os.environ["READ"] or os.environ["CMS"]))
+          PY
