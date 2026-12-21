@@ -152,15 +152,22 @@ def valid_media(data,mime):
     return False
 
 def fetch_media(assets,records,directory):
-    actual={}; total=0; size_mismatches=0; original_hash_mismatches=0
+    actual={}; total=0; size_mismatches=0; original_hash_mismatches=0; mime_mismatches=0
     for index,(ident,(declared,mime,url)) in enumerate(assets.items(),1):
         data=request(url,{"Accept-Encoding":"identity"},limit=MAX_FILE,label=f"Sanity asset {index}")
-        require(len(data)>0 and valid_media(data,mime),f"Sanity asset {index}: source file signature cannot be verified ({mime}).")
+        require(len(data)>0,f"Sanity asset {index}: empty source file.")
+        actual_mime=mime
+        if not valid_media(data,mime):
+            # CDN may serve a different raster encoding. Confirm the actual image signature.
+            candidates=["image/jpeg","image/png","image/webp","image/gif","image/avif","image/bmp"] if mime.lower().startswith("image/") else []
+            actual_mime=next((x for x in candidates if valid_media(data,x)),None)
+            require(actual_mime is not None,f"Sanity asset {index}: source file signature cannot be verified ({mime}).")
+            mime_mismatches+=1
         h=sha(data); actual_size=len(data)
         meta=json.loads(records[ident][1])
         source_hash=meta.get("sha1hash")
         hash_diff=isinstance(source_hash,str) and re.fullmatch(r"[a-f0-9]{40}",source_hash) and hashlib.sha1(data).hexdigest()!=source_hash
-        if actual_size!=declared or hash_diff:
+        if actual_size!=declared or hash_diff or actual_mime!=mime:
             repeated=request(url,{"Accept-Encoding":"identity"},limit=MAX_FILE,label=f"Sanity asset {index} second read")
             require(sha(repeated)==h,"Source media is unstable; stop before copying.")
         if actual_size!=declared: size_mismatches+=1
@@ -169,9 +176,9 @@ def fetch_media(assets,records,directory):
         require(total<=MAX_BYTES,"Actual media exceeds 2 GiB import budget.")
         path=pathlib.Path(directory)/ident
         path.write_bytes(data)
-        actual[ident]=(actual_size,mime,h,path)
+        actual[ident]=(actual_size,actual_mime,h,path)
         if index%20==0: print(f"Preflight verified {index}/{len(assets)} source media.",flush=True)
-    print(f"Source media preflight: {total} actual bytes; {size_mismatches} size metadata differences; {original_hash_mismatches} SHA-1 metadata differences. Source metadata preserved.",flush=True)
+    print(f"Source media preflight: {total} actual bytes; {size_mismatches} size metadata differences; {original_hash_mismatches} SHA-1 metadata differences; {mime_mismatches} raster encoding differences. Source metadata preserved.",flush=True)
     return actual,total
 
 def copy():
