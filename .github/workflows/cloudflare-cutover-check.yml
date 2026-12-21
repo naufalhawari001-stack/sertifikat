@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   inspect:
-    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    if: github.ref == 'refs/heads/feat/cloudflare-total-migration' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -35,4 +35,25 @@ jobs:
               except urllib.error.HTTPError as e:print(name,"widget inventory status",e.code)
           print("Configured widget pair",bool(os.environ["KEY"] and os.environ["SITE"]))
           print("Configured private export",bool(os.environ["READ"] or os.environ["CMS"]))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare current published content to migration and read back original archive
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: f7d4e47cc81ad1a21981b162efa54ded
+        run: |
+          cd cloudflare/cms
+          python3 - <<'PY'
+          from copy_snapshot import PROJECT,VERSION,DATASET,MAX_JSON,request,require,plan,sql,sha,object_url,verify_account
+          import os
+          verify_account()
+          raw=request(f"https://{PROJECT}.api.sanity.io/v{VERSION}/data/export/{DATASET}",limit=MAX_JSON)
+          records,assets,groups,states,digest,size=plan(raw)
+          snap,=sql("SELECT digest,asset_count FROM cms_source_snapshot WHERE singleton=1 AND state='verified'")
+          require(digest==snap["digest"] and len(groups)==63 and len(assets)==81,"Content drift; retain previous site")
+          saved=request(object_url("backup-"+digest+".zip"),{"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"],"Accept-Encoding":"identity"},limit=250*1024**2)
+          require(sha(saved)=="0cda585796b1b6c8e26239606e4c714383727f9d51e1258869be6199d4e9c7bb","Backup changed; stop")
+          print("Public source, D1 snapshot and R2 archive all match. Private drafts are outside this check.")
           PY
