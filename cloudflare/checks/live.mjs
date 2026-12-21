@@ -1,3 +1,4 @@
+import "./studio-smoke.mjs";
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
 const base="https://www.solusi-sertifikat.com";

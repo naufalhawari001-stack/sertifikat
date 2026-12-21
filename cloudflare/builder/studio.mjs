@@ -5,7 +5,7 @@ export const STUDIO_CSS = `
 .studio .inspector h3{margin-top:0}.studio .inspector summary{font-size:14px}.studio .inspector label{font-size:13px}
 .studio .inspector fieldset{min-width:0}.studio .grid{grid-template-columns:1fr}
 .studio .block-tools{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.studio .block-tools button{font-size:12px;padding:6px 9px}
-.studio [data-block]{scroll-margin-top:155px}.studio [data-block].dragging{opacity:.5}
+.studio [data-block][hidden]{display:none!important}.studio [data-block]{scroll-margin-top:155px}.studio [data-block].dragging{opacity:.5}
 .studio .canvas{position:sticky;top:155px;min-width:0;border:1px solid #d3dae5;border-radius:15px;background:#e0e5ee;overflow:hidden}
 .canvas-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:white;padding:12px;border-bottom:1px solid #d3dae5}
 .canvas-head button{background:#eef2f8;color:#243653;padding:7px 10px;font-size:12px}.canvas-head button[aria-pressed=true]{background:#215dc2;color:white}
@@ -32,15 +32,18 @@ export const STUDIO_SCRIPT = String.raw`
  const labels={text:'Teks',image:'Gambar',cta:'Ajakan tindakan',cards:'Kartu layanan',faq:'FAQ',divider:'Pemisah'};
  function refreshBlocks(){
    if(!blocks)return;
-   const list=[...blocks.querySelectorAll('[data-block]')];
+   const all=[...blocks.querySelectorAll('[data-block]')];
+   const present=card=>Boolean(card.querySelector('select[name$="_type"]').value);
+   const active=all.filter(present),list=[...active,...all.filter(card=>!present(card))];
+   if(list.some((card,index)=>card!==all[index]))for(const card of list)blocks.append(card);
    list.forEach((card,index)=>{
      for(const field of card.querySelectorAll('[name]'))field.name=field.name.replace(/^block\d+_/, 'block'+index+'_');
      const type=card.querySelector('select[name$="_type"]').value;
      const title=card.querySelector('input[name$="_title"]').value.trim();
      card.querySelector('summary').textContent=(index+1)+'. '+(labels[type]||'Blok kosong')+(type&&title?' · '+title:'');
-     card.classList.toggle('empty',!type);
+     card.hidden=!type;card.classList.toggle('empty',!type);
      card.querySelector('[data-move="up"]').disabled=index===0;
-     card.querySelector('[data-move="down"]').disabled=index===list.length-1;
+     card.querySelector('[data-move="down"]').disabled=index>=active.length-1;
    });
  }
  function changed(){
@@ -93,7 +96,8 @@ export const STUDIO_SCRIPT = String.raw`
    document.querySelector('#add-block').addEventListener('click',()=>{
      const card=[...blocks.querySelectorAll('[data-block]')].find(x=>!x.querySelector('select[name$="_type"]').value);
      if(!card){status.textContent='Batas 12 blok tercapai.';return}
-     blocks.append(card);card.querySelector('select[name$="_type"]').value='text';card.open=true;
+     for(const field of card.querySelectorAll('input,textarea,select'))field.value='';
+     card.querySelector('select[name$="_type"]').value='text';card.open=true;
      changed();card.scrollIntoView({block:'nearest'});card.querySelector('select').focus();
    });
  }
