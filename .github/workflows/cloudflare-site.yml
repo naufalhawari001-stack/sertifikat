@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feat/cloudflare-total-migration]
-    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "cloudflare/builder/public.mjs", "cloudflare/builder/article.mjs", "cloudflare/builder/rich.mjs", "cloudflare/builder/model.mjs", "cloudflare/builder/canvas-model.mjs", "cloudflare/builder/canvas-render.mjs", "cloudflare/builder/experience-model.mjs", "cloudflare/builder/cms-data.mjs", "cloudflare/builder/interactions.mjs", "cloudflare/builder/design.mjs", "cloudflare/builder/render.mjs", "cloudflare/builder/media.mjs", "scripts/production_export.py", "components/RegistrationForm.tsx", "components/Header.tsx", "components/Footer.tsx", "components/CloudflareGlobalDesign.tsx", "cloudflare/builder/site-settings.mjs"]
+    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "cloudflare/builder/public.mjs", "cloudflare/builder/analytics-collector.mjs", "cloudflare/cms/migrations/0005_analytics_details.sql", "scripts/apply_cms_analytics.py", "scripts/cloudflare_builder_beacon.py", "cloudflare/builder/article.mjs", "cloudflare/builder/rich.mjs", "cloudflare/builder/model.mjs", "cloudflare/builder/canvas-model.mjs", "cloudflare/builder/canvas-render.mjs", "cloudflare/builder/experience-model.mjs", "cloudflare/builder/cms-data.mjs", "cloudflare/builder/interactions.mjs", "cloudflare/builder/design.mjs", "cloudflare/builder/render.mjs", "cloudflare/builder/media.mjs", "scripts/production_export.py", "components/RegistrationForm.tsx", "components/Header.tsx", "components/Footer.tsx", "components/CloudflareGlobalDesign.tsx", "cloudflare/builder/site-settings.mjs"]
 permissions:
   contents: read
 concurrency:
@@ -48,6 +48,11 @@ jobs:
           python3 scripts/cloudflare_builder_beacon.py
           sed -i '/X-Robots-Tag/d' out/_headers
           python3 scripts/production_export.py
+      - name: Apply additive analytics schema before site deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: python3 scripts/apply_cms_analytics.py
       - name: Deploy candidate without changing DNS or routes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -100,7 +105,8 @@ jobs:
                   print("Page verified",path)
           with urllib.request.urlopen(req("/_ss/visit.js"),timeout=20) as r:
               assert "javascript" in r.headers.get("Content-Type","")
-              assert b"/_ss/visit" in r.read()
+              script=r.read()
+              assert b"/_ss/visit" in script and b"ss-analytics-pref-v1" in script
           for path in ["/halaman/unpublished-probe","/_ss/unknown","/cms-media/12345678-1234-4123-8123-123456789abc.jpg"]:
               try: urllib.request.urlopen(req(path),timeout=20)
               except urllib.error.HTTPError as exc: assert exc.code==404,(path,exc.code)

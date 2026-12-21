@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {analyticsReport,analyticsAdmin,analyticsCSV,selectedPeriod} from "./analytics.mjs";
 const fixture=rows=>{
  const db=new DatabaseSync(":memory:");
  db.exec("CREATE TABLE cms_pageviews_daily(day TEXT PRIMARY KEY,views INTEGER NOT NULL CHECK(views BETWEEN 0 AND 20000))");
+ db.exec(readFileSync(new URL("../cms/migrations/0005_analytics_details.sql",import.meta.url),"utf8"));
  for(const row of rows)db.prepare("INSERT INTO cms_pageviews_daily VALUES(?,?)").run(...row);
  const prepared=(sql,args=[])=>({bind(...p){return prepared(sql,p)},async all(){return {results:db.prepare(sql).all(...args)}},async first(){return db.prepare(sql).get(...args)}});
  return {prepare:prepared,close:()=>db.close(),data:()=>db.prepare("SELECT * FROM cms_pageviews_daily ORDER BY day").all()};
@@ -39,12 +41,12 @@ test("CSV export is period-bounded, noncacheable and distinguishes no data",asyn
 });
 test("rendered analytics preserves shared sidebar and honest sparse graph",async()=>{
  const db=fixture([["2026-12-21",30]]);
- try{const res=await analyticsAdmin(db,new URL("https://example.test/admin/cms/builder/analytics?period=90"),true,clock),html=await res.text();assert.equal(res.status,200);assert.match(html,/Pencatatan aktif/);assert.match(html,/Pencatatan dimulai 21 Des 2026/);assert.match(html,/data-analytics-chart/);assert.match(html,/data-cms-sidebar/);assert.match(html,/Ekspor CSV/);assert.match(html,/Belum ada pembanding/);assert.match(res.headers.get("content-security-policy"),/script-src 'nonce-/);assert.equal((html.match(/ data-point data-date=/g)||[]).length,90);assert.match(html,/bukan pengunjung unik/)}finally{db.close()}
+ try{const res=await analyticsAdmin(db,new URL("https://example.test/admin/cms/builder/analytics?period=90"),true,clock),html=await res.text();assert.equal(res.status,200);assert.match(html,/Pencatatan aktif/);assert.match(html,/Pencatatan dimulai 21 Des 2026/);assert.match(html,/data-analytics-chart/);assert.match(html,/data-cms-sidebar/);assert.match(html,/Ekspor CSV/);assert.match(html,/Belum ada pembanding/);assert.match(res.headers.get("content-security-policy"),/script-src 'nonce-/);assert.equal((html.match(/ data-point data-date=/g)||[]).length,90);assert.match(html,/Pengunjung unik/);assert.match(html,/Belum ada data rinci/)}finally{db.close()}
 });
 
 import {authorize,rolePermissions} from "../cms/rbac.mjs";
 test("statistics and CSV export require the same backend RBAC permission",async()=>{
- for(const suffix of ["","?period=90&export=csv"]){
+ for(const suffix of ["","?period=90&export=csv","?period=7&export=detail"]){
   const url=new URL("https://example.test/admin/cms/builder/analytics"+suffix),req=new Request(url);
   assert.equal((await authorize(req,{}, {role:"author",permissions:rolePermissions("author")},url)).status,403);
   assert.equal((await authorize(req,{}, {role:"editor",permissions:new Set(["dashboard.read"])},url)).status,403);
