@@ -7,6 +7,7 @@ on:
       - ".github/workflows/cloudflare-admin-staging.yml"
       - "cloudflare/registration/*.mjs"
       - "cloudflare/cms/*.mjs"
+      - "cloudflare/builder/**"
 permissions:
   contents: read
 concurrency:
@@ -25,7 +26,7 @@ jobs:
         with:
           node-version: "22"
       - name: Synthetic tests
-        run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs
+        run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs cloudflare/builder/builder.test.mjs
       - name: Deploy integrated Worker, keep registration and writes closed
         working-directory: cloudflare/registration
         env:
@@ -44,6 +45,7 @@ jobs:
           PUBLIC_HOST = "solusi-sertifikat-registration.naufalhawari001.workers.dev"
           REGISTRATION_ENABLED = "false"
           CMS_WRITES_ENABLED = "false"
+          BUILDER_WRITES_ENABLED = "false"
           R2_BUDGET_BYTES = "1073741824"
           DAILY_REGISTRATIONS = "15"
           MONTHLY_REGISTRATIONS = "200"
@@ -61,6 +63,7 @@ jobs:
           [triggers]
           crons = ["17 * * * *"]
           EOF
+          npx --yes wrangler@4 d1 execute sertifikat-cms --remote --config .wrangler.integrated.toml --file ../builder/schema.sql
           npx --yes wrangler@4 deploy --config .wrangler.integrated.toml
       - name: Verify anonymous admin routes are protected and registration closed
         run: |
@@ -81,7 +84,7 @@ jobs:
                   print("Health attempt",i+1, "status:",getattr(exc,"code",type(exc).__name__))
                   if i==9: raise
                   time.sleep(5)
-          for path in ["/admin","/admin/cms","/admin/cms/list?type=post","/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP"]:
+          for path in ["/admin","/admin/cms","/admin/cms/list?type=post","/admin/cms/builder","/admin/cms/builder/analytics","/admin/cms/builder/preview?key=site","/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP"]:
               try:
                   opener.open(base+path,timeout=15)
               except urllib.error.HTTPError as exc:

@@ -1,4 +1,4 @@
-name: Cloudflare website preview - static assets
+name: Cloudflare website preview - builder and static assets
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,7 @@ on:
     paths:
       - "scripts/cloudflare_static_*"
       - ".github/workflows/cloudflare-static-preview.yml"
+      - "cloudflare/builder/**"
 permissions:
   contents: read
 concurrency:
@@ -23,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Builder tests
+        run: node --test cloudflare/builder/builder.test.mjs
       - name: Prepare verified published data (no Sanity requests)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -43,9 +46,50 @@ jobs:
           test -f out/pendaftaran/index.html
           test ! -d out/studio
           cp public/_headers out/_headers
-      - name: Deploy static-only preview (not production)
+          python3 scripts/cloudflare_builder_beacon.py
+      - name: Deploy builder plus static preview (not production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
           WRANGLER_SEND_METRICS: "false"
-        run: npx --yes wrangler@4 deploy --name solusi-sertifikat-web-preview --assets ./out --compatibility-date 2026-01-01
+        run: |
+          cat > .wrangler.site-preview.toml <<'EOF'
+          name = "solusi-sertifikat-web-preview"
+          main = "cloudflare/builder/public.mjs"
+          compatibility_date = "2026-01-01"
+          workers_dev = true
+          preview_urls = false
+          [assets]
+          directory = "./out"
+          binding = "ASSETS"
+          run_worker_first = ["/", "/halaman/*", "/_ss/*"]
+          [[d1_databases]]
+          binding = "CMS_DB"
+          database_name = "sertifikat-cms"
+          database_id = "0896659a-24cd-46ba-91b0-a4a20131aa0a"
+          EOF
+          npx --yes wrangler@4 d1 execute sertifikat-cms --remote --config .wrangler.site-preview.toml --file cloudflare/builder/schema.sql
+          npx --yes wrangler@4 deploy --config .wrangler.site-preview.toml
+      - name: Smoke test site and analytics script
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error
+          base="https://solusi-sertifikat-web-preview.naufalhawari001.workers.dev"
+          req=lambda path,**kw: urllib.request.Request(base+path,headers={"User-Agent":"SolusiSertifikat-Staging-Smoke/1.0",**kw.pop("headers",{})},**kw)
+          for path in ["/","/berita/","/layanan/","/pendaftaran/"]:
+              with urllib.request.urlopen(req(path),timeout=20) as r:
+                  assert "/_ss/visit.js" in r.read().decode(),path
+                  assert "noindex" in r.headers.get("X-Robots-Tag",""),path
+                  print("Page verified",path)
+          with urllib.request.urlopen(req("/_ss/visit.js"),timeout=20) as r:
+              assert "javascript" in r.headers.get("Content-Type","")
+              assert b"/_ss/visit" in r.read()
+          for path in ["/halaman/unpublished-probe","/_ss/unknown"]:
+              try: urllib.request.urlopen(req(path),timeout=20)
+              except urllib.error.HTTPError as exc: assert exc.code==404,(path,exc.code)
+              else: raise RuntimeError("Unpublished or unknown endpoint unexpectedly served")
+          try: urllib.request.urlopen(req("/_ss/visit",method="POST",headers={"Origin":"https://invalid.example"}),timeout=20)
+          except urllib.error.HTTPError as exc: assert exc.code==403
+          else: raise RuntimeError("Cross origin analytics accepted")
+          print("Builder public boundary and privacy smoke passed; no synthetic visits recorded.")
+          PY

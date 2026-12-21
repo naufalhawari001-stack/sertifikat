@@ -1,0 +1,126 @@
+import {esc,validSlug,validKey,pageKey,defaultSite,defaultPage,parseSite,parsePage,serialize,BLOCK_TYPES} from "./model.mjs";
+import {renderPage} from "./render.mjs";
+const BASE="/admin/cms/builder";
+const WEB="https://solusi-sertifikat-web-preview.naufalhawari001.workers.dev";
+const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; img-src "+WEB+"; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+const error=(msg,status=400)=>new Response(msg,{status,headers});
+const redirect=path=>new Response(null,{status:303,headers:{...headers,Location:path}});
+const urlFor=k=>BASE+"/edit?key="+encodeURIComponent(k);
+const css=`*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#172b52;font:15px/1.5 system-ui,sans-serif}nav{background:#172b52;color:white;padding:16px 4%;display:flex;gap:20px;flex-wrap:wrap}nav a{color:white;text-decoration:none}main{max-width:1140px;margin:auto;padding:24px}section,details{border:1px solid #dae1eb;background:#fff;border-radius:10px;padding:20px;margin:14px 0}details summary{cursor:pointer;font-weight:700}label{display:block;margin:12px 0;color:#37465d;font-weight:600}input,textarea,select{font:inherit;display:block;width:100%;padding:10px;border:1px solid #b8c5d5;border-radius:6px;color:#172b52;background:#fff}input[type=color]{height:42px;padding:3px}button,.btn{background:#172b52;color:#fff;border:0;padding:10px 15px;border-radius:6px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}button:disabled{opacity:.5}.sub{background:#e8edf4;color:#172b52}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px}.metric{font-size:30px;font-weight:800}.muted{color:#5c6c82}.note{background:#fff4d7;padding:12px;border-radius:6px;color:#593c00}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}form.inline{display:inline}table{width:100%;border-collapse:collapse}td,th{padding:10px;text-align:left;border-bottom:1px solid #dfe5ed}a{color:#075b91}h1{margin-top:0}fieldset{border:1px solid #dfe5ed;border-radius:8px;margin:12px 0;padding:14px}small{color:#5c6c82}`;
+function html(body,status=200){return new Response('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solusi Sertifikat — Site Builder</title><style>'+css+'</style></head><body><nav><b>Solusi Sertifikat CMS</b><a href="/admin">Pendaftaran</a><a href="/admin/cms">Konten lama</a><a href="'+BASE+'">Site Builder</a><a href="'+BASE+'/analytics">Statistik</a></nav><main>'+body+'</main></body></html>',{status,headers:{...headers,"Content-Type":"text/html; charset=utf-8"}})}
+const inp=(name,label,v="",type="text")=>'<label>'+esc(label)+'<input name="'+name+'" type="'+type+'" value="'+esc(v)+'"></label>';
+const area=(name,label,v="",rows=3)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="'+rows+'">'+esc(v)+'</textarea></label>';
+const hidden=(k,v)=>'<input type="hidden" name="'+k+'" value="'+esc(v)+'">';
+const action=(name,label,key,revision,extra="")=>'<form class="inline" method="post" action="'+BASE+'/'+name+'">'+hidden("key",key)+hidden("revision",revision)+extra+'<button>'+esc(label)+'</button></form>';
+const linkFields=(p,v={})=>'<div class="grid">'+inp(p+"label","Label",v.label)+inp(p+"href","URL",v.href)+'</div>';
+const MIME={"image/jpeg":"jpg","image/jpg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif","image/bmp":"bmp"};
+async function mediaOptions(db){const r=await db.prepare("SELECT id,mime FROM cms_assets WHERE state='ready' AND mime LIKE 'image/%' ORDER BY id LIMIT 200").all();return r.results.filter(a=>MIME[a.mime]&&/^[a-zA-Z0-9_.-]{1,200}$/.test(a.id)).map(a=>({url:"/migrated-media/"+a.id+"."+MIME[a.mime],label:a.id.slice(0,72)}))}
+function picker(name,label,current="",media=[]){return '<label>'+esc(label)+'<select name="'+name+'"><option value="">Tanpa gambar</option>'+media.map(x=>'<option value="'+esc(x.url)+'"'+(current===x.url?" selected":"")+'>'+esc(x.label)+'</option>').join("")+'</select></label>'}
+function heroFields(value={},media){return '<details open><summary>Hero / banner</summary>'+inp("hero_title","Judul hero",value.title)+area("hero_text","Deskripsi",value.text)+picker("hero_image","Gambar hero",value.image,media)+'<h4>Tombol utama</h4>'+linkFields("hero_button_",value.button)+'</details>'}
+function siteFields(s,media){
+ let out='<details open><summary>Identitas dan desain</summary>'+inp("brand","Nama website",s.brand)+picker("logo","Logo dari media",s.logo,media)+inp("headerNote","Pengumuman di header",s.headerNote)+'<div class="grid">'+inp("primary","Warna utama",s.primary,"color")+inp("accent","Warna tombol",s.accent,"color")+inp("background","Latar halaman",s.background,"color")+'</div>'+inp("homeSlug","Slug halaman builder untuk beranda (kosong = beranda lama)",s.homeSlug)+'</details>'+heroFields(s.hero,media);
+ out+='<details><summary>Menu header & submenu</summary><p class="muted">Urutan mengikuti nomor slot. Isi URL internal seperti /halaman/profil atau URL HTTPS.</p>';
+ for(let i=0;i<8;i++){const x=s.menu?.[i]||{};out+='<fieldset><legend>Menu '+(i+1)+'</legend>'+linkFields("nav"+i+"_",x);for(let j=0;j<3;j++)out+='<small>Submenu '+(j+1)+'</small>'+linkFields("nav"+i+"_child"+j+"_",x.children?.[j]);out+='</fieldset>'}
+ out+='</details><details><summary>Footer</summary>'+area("footerText","Teks footer",s.footerText,5);
+ for(let i=0;i<8;i++)out+=linkFields("foot"+i+"_",s.footerLinks?.[i]);return out+'</details>';
+}
+function pageFields(p,media){
+ let out='<section><h3>Informasi halaman & SEO</h3>'+inp("title","Judul halaman",p.title)+area("description","Meta deskripsi",p.description)+'</section>'+heroFields(p.hero,media);
+ const labels={text:"Teks",image:"Gambar",cta:"Ajakan tindakan (CTA)",cards:"Kartu layanan",faq:"FAQ",divider:"Pemisah"};
+ for(let i=0;i<12;i++){const b=p.blocks?.[i]||{},q="block"+i+"_";out+='<details'+(i===0?" open":"")+'><summary>Blok '+(i+1)+(b.type?" — "+esc(labels[b.type]):" — kosong")+'</summary><label>Jenis blok<select name="'+q+'type"><option value="">Kosong / hapus blok</option>'+BLOCK_TYPES.map(t=>'<option value="'+t+'"'+(t===b.type?" selected":"")+'>'+labels[t]+'</option>').join("")+'</select></label>'+inp(q+"title","Judul",b.title)+area(q+"text","Isi",b.text,5)+picker(q+"image","Gambar",b.image,media)+linkFields(q+"button_",b.button);
+ for(let j=0;j<3;j++)out+='<fieldset><legend>Kartu / FAQ '+(j+1)+'</legend>'+inp(q+"item"+j+"_title","Judul / pertanyaan",b.items?.[j]?.title)+area(q+"item"+j+"_text","Isi / jawaban",b.items?.[j]?.text)+'</fieldset>';
+ out+='</details>'}
+ return out;
+}
+async function formData(request){
+ if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get("Content-Type")||""))throw Error("Jenis formulir tidak valid.");
+ const len=Number(request.headers.get("Content-Length"));if(!Number.isSafeInteger(len)||len<1||len>350000)throw Error("Ukuran formulir tidak valid.");
+ const chunks=[];let n=0;const reader=request.body?.getReader();if(!reader)throw Error("Tidak ada permintaan.");
+ try{while(true){const {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>350000){await reader.cancel();throw Error("Ukuran berlebihan.")}chunks.push(value)}}finally{reader.releaseLock()}
+ return new URLSearchParams(await new Blob(chunks).text())
+}
+const guardSQL="EXISTS(SELECT 1 FROM cms_builder_settings WHERE singleton=1 AND paused=0) AND EXISTS(SELECT 1 FROM cms_source_snapshot WHERE singleton=1 AND state='verified')";
+const audit=(db,actor,action,key,now)=>db.prepare("INSERT INTO cms_audit(actor,action,document_id,created_at) SELECT ?,?,?,? WHERE changes()=1").bind(actor,action,key,now);
+export async function builderAdmin(request,env,actor,url){
+ if(!actor)return error("Akses ditolak.",403);
+ const db=env.CMS_DB;if(!db)return error("CMS belum tersedia.",503);
+ const path=url.pathname;
+ if(request.method==="POST"&&request.headers.get("Origin")!==url.origin)return error("Origin tidak diizinkan.",403);
+ const settings=await db.prepare("SELECT paused,analytics_enabled FROM cms_builder_settings WHERE singleton=1").first();
+ const snapshot=await db.prepare("SELECT state FROM cms_source_snapshot WHERE singleton=1").first();
+ const ready=snapshot?.state==="verified",writable=ready&&settings?.paused===0&&env.BUILDER_WRITES_ENABLED==="true";
+ if(path===BASE&&request.method==="GET"){
+  const rows=await db.prepare("SELECT key,draft_json,published_json,revision FROM cms_builder_items ORDER BY kind DESC,key LIMIT 101").all();
+  const site=rows.results.find(r=>r.key==="site"),pages=rows.results.filter(r=>r.key!=="site");
+  const today=new Date().toISOString().slice(0,10),stats=await db.prepare("SELECT views FROM cms_pageviews_daily WHERE day=?").bind(today).first();
+  return html('<h1>Site Builder</h1><p class="muted">Kelola halaman, hero, navigasi, logo, tema dan footer tanpa kode.</p><div class="grid"><section><div class="metric">'+pages.length+'</div>Halaman builder</section><section><div class="metric">'+(stats?.views||0)+'</div>Tayangan hari ini (UTC)</section><section><div class="metric">'+(writable?"Aktif":"Dikunci")+'</div>Status editorial</section></div>'+(writable?"":'<p class="note">Editor belum diaktifkan. Akses dan keamanan harus diverifikasi sebelum menulis.</p>')+'<section><h2>Desain global</h2><a class="btn" href="'+urlFor("site")+'">Edit header, hero, menu & footer</a> <span class="muted">'+(site?.published_json?"Terbit":"Belum dipublikasikan")+'</span></section><section><h2>Halaman</h2><form method="post" action="'+BASE+'/create">'+inp("slug","Slug halaman baru (contoh: profil-perusahaan)")+'<button '+(writable?"":"disabled")+'>Buat halaman</button></form><table><thead><tr><th>Judul</th><th>Status</th><th></th></tr></thead><tbody>'+pages.map(r=>{const p=JSON.parse(r.draft_json||r.published_json);return '<tr><td>'+esc(p.title||r.key.slice(5))+'</td><td>'+(r.published_json?"Terbit":"Draft")+(r.draft_json&&r.published_json?" • ada draft":"")+'</td><td><a href="'+urlFor(r.key)+'">Edit</a></td></tr>'}).join("")+'</tbody></table></section><p class="muted">Halaman baru tersedia di /halaman/slug. Situs lama tetap utuh sampai beranda builder dipilih dan dipublikasikan.</p>');
+ }
+ if(path===BASE+"/analytics"&&request.method==="GET"){
+  const rows=await db.prepare("SELECT day,views FROM cms_pageviews_daily ORDER BY day DESC LIMIT 30").all();
+  const total=await db.prepare("SELECT COALESCE(SUM(views),0) AS n FROM cms_pageviews_daily").first();
+  const today=new Date().toISOString().slice(0,10),now=rows.results.find(r=>r.day===today)?.views||0,month=rows.results.filter(x=>x.day.startsWith(today.slice(0,7))).reduce((n,x)=>n+x.views,0);
+  return html('<h1>Statistik kunjungan</h1><div class="grid"><section><div class="metric">'+now+'</div>Hari ini (UTC)</section><section><div class="metric">'+month+'</div>Bulan berjalan (UTC)</section><section><div class="metric">'+(total?.n||0)+'</div>Total sejak pencatatan</section></div><section><h2>30 hari terakhir</h2><table><thead><tr><th>Tanggal</th><th>Tayangan</th></tr></thead><tbody>'+rows.results.map(x=>'<tr><td>'+esc(x.day)+'</td><td>'+x.views+'</td></tr>').join("")+'</tbody></table></section><p class="muted">Menghitung tayangan halaman, bukan orang unik. Tidak menyimpan IP, cookie, atau identitas. Batas pencatatan 20.000 tayangan/hari; pemblokir JS dan bot dapat memengaruhi angka.</p>');
+ }
+ if(request.method==="GET"&&(path===BASE+"/edit"||path===BASE+"/preview")){
+  const key=url.searchParams.get("key");if(!validKey(key))return error("Halaman tidak ditemukan.",404);
+  const row=await db.prepare("SELECT * FROM cms_builder_items WHERE key=?").bind(key).first();
+  if(!row&&key!=="site")return error("Halaman tidak ditemukan.",404);
+  const value=row?JSON.parse(row.draft_json||row.published_json):defaultSite(),rev=row?.revision||0,isSite=key==="site";
+  if(path.endsWith("/preview")){
+   const s=await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key='site'").first();
+   const site=isSite?value:s?JSON.parse(s.draft_json||s.published_json):defaultSite();
+   let page=isSite?{...defaultPage(),title:site.brand,hero:site.hero}:value;
+   if(isSite&&site.homeSlug){const p=await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").bind(pageKey(site.homeSlug)).first();if(p)page=JSON.parse(p.draft_json||p.published_json)}
+   return new Response(renderPage(page,site,{preview:true,home:isSite}).replaceAll('src="/migrated-media/','src="'+WEB+'/migrated-media/'),{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}});
+  }
+  const media=await mediaOptions(db),history=await db.prepare("SELECT revision,published_at FROM cms_builder_history WHERE item_key=? ORDER BY revision DESC LIMIT 10").bind(key).all();
+  return html('<p><a href="'+BASE+'">← Site Builder</a></p><h1>'+esc(isSite?"Desain global":value.title||"Halaman baru")+'</h1><div class="row"><a class="btn sub" href="'+BASE+'/preview?key='+encodeURIComponent(key)+'">Preview tersimpan</a>'+(!isSite&&row?.published_json?'<a href="'+WEB+'/halaman/'+esc(key.slice(5))+'/">Lihat halaman</a>':'')+'</div><form method="post" action="'+BASE+'/save">'+hidden("key",key)+hidden("revision",rev)+(isSite?siteFields(value,media):pageFields(value,media))+'<button '+(writable?"":"disabled")+'>Simpan draft</button></form><section><h2>Publikasi & versi</h2>'+(!writable?'<p class="muted">Penulisan dikunci.</p>':(row?.draft_json?action("publish","Terbitkan draft",key,rev):"")+(row?.published_json?action("unpublish","Tarik publikasi",key,rev):""))+'<ul>'+history.results.map(h=>'<li>Versi '+h.revision+' — '+new Date(h.published_at).toISOString().slice(0,10)+(writable?action("restore","Pulihkan sebagai draft",key,rev,hidden("oldRevision",h.revision)):"")+'</li>').join("")+'</ul></section>');
+ }
+ if(request.method!=="POST")return error("Tidak ditemukan.",404);
+ if(!writable)return error("Penulisan builder masih dikunci.",503);
+ let f;try{f=await formData(request)}catch(e){return error(e.message,413)}
+ const now=Date.now();
+ if(path===BASE+"/create"){
+  const slug=f.get("slug"),key=pageKey(slug);if(!key)return error("Slug tidak valid.");
+  const p={...defaultPage(),title:slug.replaceAll("-"," ")};
+  const res=await db.batch([db.prepare("INSERT OR IGNORE INTO cms_builder_items(key,kind,draft_json,updated_at) SELECT ?,'page',?,? WHERE "+guardSQL+" AND (SELECT COUNT(*) FROM cms_builder_items WHERE kind='page')<100").bind(key,serialize(p),now),audit(db,actor,"builder-create",key,now)]);
+  return res[0].meta.changes===1?redirect(urlFor(key)):error("Slug telah dipakai atau batas halaman tercapai.",409);
+ }
+ const key=f.get("key"),rev=Number(f.get("revision"));if(!validKey(key)||!Number.isSafeInteger(rev)||rev<0)return error("Permintaan tidak valid.");
+ const row=await db.prepare("SELECT * FROM cms_builder_items WHERE key=?").bind(key).first();if((row?.revision||0)!==rev)return error("Versi berubah. Muat ulang halaman.",409);
+ let stmt,actionName;
+ if(path===BASE+"/save"){
+  let body;try{body=serialize(key==="site"?parseSite(f):parsePage(f))}catch(e){return error(e.message)}
+  if(!row&&key==="site")stmt=db.prepare("INSERT OR IGNORE INTO cms_builder_items(key,kind,draft_json,updated_at) SELECT 'site','site',?,? WHERE "+guardSQL).bind(body,now);
+  else if(row)stmt=db.prepare("UPDATE cms_builder_items SET draft_json=?,revision=revision+1,updated_at=? WHERE key=? AND revision=? AND "+guardSQL).bind(body,now,key,rev);
+  else return error("Halaman tidak ditemukan.",404);
+  actionName="builder-save";
+ }else if(path===BASE+"/restore"){
+  const old=Number(f.get("oldRevision"));if(!row||!Number.isSafeInteger(old))return error("Versi tidak valid.");
+  const h=await db.prepare("SELECT published_json FROM cms_builder_history WHERE item_key=? AND revision=?").bind(key,old).first();if(!h)return error("Versi tidak ditemukan.",404);
+  stmt=db.prepare("UPDATE cms_builder_items SET draft_json=?,revision=revision+1,updated_at=? WHERE key=? AND revision=? AND "+guardSQL).bind(h.published_json,now,key,rev);actionName="builder-restore";
+ }else if(path===BASE+"/publish"||path===BASE+"/unpublish"){
+  if(!row)return error("Tidak ditemukan.",404);
+  const publish=path.endsWith("/publish");
+  if(publish&&!row.draft_json)return error("Tidak ada draft.",409);
+  if(!publish&&!row.published_json)return error("Belum terbit.",409);
+  // Never leave a homepage pointer to an unpublished page.
+  if(publish&&key==="site"){
+   const s=JSON.parse(row.draft_json);
+   if(s.homeSlug&&!await db.prepare("SELECT key FROM cms_builder_items WHERE key=? AND published_json IS NOT NULL").bind(pageKey(s.homeSlug)).first())return error("Terbitkan halaman beranda terlebih dahulu.",409);
+  }
+  if(!publish&&key!=="site"){
+   const s=await db.prepare("SELECT published_json FROM cms_builder_items WHERE key='site'").first();
+   if(s?.published_json&&JSON.parse(s.published_json).homeSlug===key.slice(5))return error("Ubah pilihan beranda terlebih dahulu.",409);
+  }
+  const update=publish?"published_json=draft_json,draft_json=NULL":"draft_json=COALESCE(draft_json,published_json),published_json=NULL";
+  const res=await db.batch([
+   db.prepare("INSERT OR IGNORE INTO cms_builder_history(item_key,revision,published_json,published_at) SELECT key,revision,published_json,? FROM cms_builder_items WHERE key=? AND revision=? AND published_json IS NOT NULL AND "+guardSQL).bind(now,key,rev),
+   db.prepare("UPDATE cms_builder_items SET "+update+",revision=revision+1,updated_at=? WHERE key=? AND revision=? AND "+guardSQL).bind(now,key,rev),
+   audit(db,actor,publish?"builder-publish":"builder-unpublish",key,now),
+   db.prepare("DELETE FROM cms_builder_history WHERE item_key=? AND revision NOT IN (SELECT revision FROM cms_builder_history WHERE item_key=? ORDER BY revision DESC LIMIT 10)").bind(key,key)]);
+  return res[1].meta.changes===1?redirect(urlFor(key)):error("Perubahan ditolak.",409);
+ }else return error("Tidak ditemukan.",404);
+ const res=await db.batch([stmt,audit(db,actor,actionName,key,now)]);
+ return res[0].meta.changes===1?redirect(urlFor(key)):error("Perubahan ditolak atau versi berubah.",409);
+}

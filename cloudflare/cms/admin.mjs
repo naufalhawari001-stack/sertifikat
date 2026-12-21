@@ -1,8 +1,9 @@
 import {TYPES,knownType,validId,editableDraft} from "./model.mjs";
+import {builderAdmin} from "../builder/admin.mjs";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safeHeaders={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const text=(message,status)=>new Response(message,{status,headers:safeHeaders});
-const nav='<nav><b>Solusi Sertifikat CMS</b><a href="/admin">Pendaftaran &amp; Zero Bill Guard</a><a href="/admin/cms">Konten website</a></nav>';
+const nav='<nav><b>Solusi Sertifikat CMS</b><a href="/admin">Pendaftaran &amp; Zero Bill Guard</a><a href="/admin/cms">Konten website</a><a href="/admin/cms/builder">Site Builder</a><a href="/admin/cms/builder/analytics">Statistik</a></nav>';
 function html(body,status=200){
   return new Response('<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solusi Sertifikat CMS</title><style>*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#222244;font:15px system-ui,sans-serif}nav{padding:18px 5%;background:#222244;color:#fff;display:flex;gap:18px;flex-wrap:wrap}nav a{color:#fff}main{max-width:1120px;padding:24px;margin:auto}section{background:white;border:1px solid #dce2e8;border-radius:10px;padding:20px;margin:14px 0}a{color:#176c4d}ul{line-height:2}textarea,input,select{display:block;width:100%;font:inherit;padding:10px;border:1px solid #b8c2cc;border-radius:6px}button{background:#185a44;color:#fff;border:0;padding:12px 16px;border-radius:6px;font:bold 14px system-ui}button:disabled{opacity:.5}.note{color:#665021;background:#fff8e6;padding:14px;border-radius:6px}label{display:block;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>'+nav+'<main>'+body+'</main></html>',{status,headers:{...safeHeaders,"Content-Type":"text/html; charset=utf-8"}});
 }
@@ -11,6 +12,7 @@ function title(row){
 }
 export async function cmsAdmin(request,env,actor,url){
   if(!actor)return text("Akses admin ditolak.",403);
+  if(url.pathname==="/admin/cms/builder"||url.pathname.startsWith("/admin/cms/builder/"))return builderAdmin(request,env,actor,url);
   if(!env.CMS_DB)return text("Database CMS belum terhubung.",503);
   const db=env.CMS_DB,path=url.pathname;
   const guard=await db.prepare("SELECT writes_paused,migration_verified FROM cms_settings WHERE singleton=1").first();
@@ -19,7 +21,7 @@ export async function cmsAdmin(request,env,actor,url){
   if(path==="/admin/cms"&&request.method==="GET"){
     const totals=await db.prepare("SELECT type,COUNT(*) AS count FROM cms_documents GROUP BY type").all();
     const n=Object.fromEntries(totals.results.map(x=>[x.type,x.count]));
-    return html('<h1>Pengelolaan konten website</h1>'+(!guard?.migration_verified?'<p class="note">Migrasi belum diverifikasi. Konten produksi lama tetap aktif; pengubahan dan publikasi dikunci.</p>':'')+'<section><h2>Menu CMS</h2><ul>'+Object.entries(TYPES).map(([type,fields])=>'<li><a href="/admin/cms/list?type='+type+'">'+esc(fields[0])+'</a> — '+(n[type]||0)+'</li>').join("")+'</ul></section>');
+    return html('<h1>Pengelolaan konten website</h1>'+(!guard?.migration_verified?'<p class="note">Migrasi belum diverifikasi. Konten produksi lama tetap aktif; pengubahan dan publikasi dikunci.</p>':'')+'<section><h2>Site Builder</h2><p><a href="/admin/cms/builder">Kelola halaman, desain, hero, navigasi, footer dan statistik</a></p></section><section><h2>Menu CMS</h2><ul>'+Object.entries(TYPES).map(([type,fields])=>'<li><a href="/admin/cms/list?type='+type+'">'+esc(fields[0])+'</a> — '+(n[type]||0)+'</li>').join("")+'</ul></section>');
   }
   if(path==="/admin/cms/list"&&request.method==="GET"){
     const type=url.searchParams.get("type");if(!knownType(type))return text("Jenis konten tidak valid.",400);
