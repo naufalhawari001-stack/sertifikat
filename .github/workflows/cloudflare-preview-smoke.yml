@@ -1,0 +1,51 @@
+name: Verify Cloudflare preview
+on:
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-preview-smoke.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public preview pages and migrated media
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request,urlopen
+          from urllib.parse import urljoin,urlsplit
+          from html.parser import HTMLParser
+          import re,time
+          base="https://solusi-sertifikat-web-preview.naufalhawari001.workers.dev"
+          def get(path):
+              url=urljoin(base,path)
+              assert urlsplit(url).netloc==urlsplit(base).netloc
+              with urlopen(Request(url,headers={"User-Agent":"SolusiSertifikat-Staging-Smoke/1.0"}),timeout=20) as r:
+                  assert urlsplit(r.url).netloc==urlsplit(base).netloc
+                  return r.headers,r.read(30*1024*1024)
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__();self.links=set()
+              def handle_starttag(self,tag,attrs):
+                  for k,v in attrs:
+                      if k in ("href","src") and v:self.links.add(v)
+          routes=["/","/berita/","/layanan/","/promo/","/dokumen/","/dokumen/legalitas/","/gallery/","/tentang-kami/","/kontak/","/daftar-klien/","/pendaftaran/","/berita/pt-vs-cv-vs-pt-perorangan-mana-yang-cocok-untuk-usaha-anda/","/layanan/pendirian-cv/","/promo/promo-maret/"]
+          media=set()
+          for path in routes:
+              headers,data=get(path)
+              assert "text/html" in headers.get("Content-Type",""),path
+              assert "noindex" in headers.get("X-Robots-Tag",""),path
+              assert len(data)>1000,path
+              assert b"cdn.sanity.io" not in data,path+" contains old CMS media"
+              parser=Links();parser.feed(data.decode())
+              media.update(v for v in parser.links if "/migrated-media/" in v)
+              print("Passed:",path,len(data),"bytes")
+          assert media,"No rendered migrated media links found"
+          for path in sorted(media):
+              headers,data=get(path)
+              assert data and "text/html" not in headers.get("Content-Type",""),path
+          print("Passed",len(media),"rendered media URLs; preview remains noindex.")
+          PY
