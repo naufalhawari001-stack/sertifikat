@@ -1,0 +1,48 @@
+name: Verify live builder deployment
+on:
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-builder-smoke.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check deployed HTML, analytics and access boundary without recording test traffic
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,time
+          base="https://solusi-sertifikat-web-preview.naufalhawari001.workers.dev"
+          def request(path, method="GET",extra=None):
+              headers={"User-Agent":"SolusiSertifikat-Staging-Smoke/1.0","Cache-Control":"no-cache",**(extra or {})}
+              req=urllib.request.Request(base+path,method=method,headers=headers)
+              try:
+                  with urllib.request.urlopen(req,timeout=20) as r:
+                      return r.status,r.headers,r.read()
+              except urllib.error.HTTPError as e:
+                  return e.code,e.headers,e.read()
+          for attempt in range(5):
+              status,h,b=request("/")
+              print("Homepage",status,"bytes",len(b),"beacon",b"/_ss/visit.js" in b,"robots",h.get("X-Robots-Tag"))
+              if status==200 and b"/_ss/visit.js" in b and "noindex" in h.get("X-Robots-Tag",""):break
+              if attempt==4:raise RuntimeError("Homepage verification failed")
+              time.sleep(10)
+          for path in ["/berita/","/layanan/","/pendaftaran/"]:
+              status,h,b=request(path)
+              print(path,status,"beacon",b"/_ss/visit.js" in b,"robots",h.get("X-Robots-Tag"))
+              assert status==200 and b"/_ss/visit.js" in b and "noindex" in h.get("X-Robots-Tag","")
+          status,h,b=request("/_ss/visit.js")
+          print("Analytics script",status,h.get("Content-Type"))
+          assert status==200 and b"/_ss/visit" in b and "javascript" in h.get("Content-Type","")
+          for path in ["/halaman/unpublished-probe","/_ss/unknown"]:
+              status,h,b=request(path)
+              print(path,status)
+              assert status==404
+          status,_,_=request("/_ss/visit","POST",{"Origin":"https://invalid.example"})
+          print("Cross origin analytics",status)
+          assert status==403
+          print("Builder live smoke passed.")
+          PY
