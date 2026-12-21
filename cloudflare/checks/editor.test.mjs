@@ -131,3 +131,27 @@ test("templates and atomic direct publishing preserve previous version and rejec
   assert.match(await (await site.fetch(new Request("https://www.solusi-sertifikat.com/halaman/service/"),env)).text(),/Updated version/);
  }finally{db.close()}
 });
+test("legacy catalogue creates one editable draft with original text and asset; keeps public source unchanged",async()=>{
+ const db=new DatabaseSync(":memory:");
+ for(const path of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_snapshot.sql","builder/schema.sql"])db.exec(readFileSync(new URL("../"+path,import.meta.url),"utf8"));
+ db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',1,0,0,'verified',1);UPDATE cms_builder_settings SET paused=0;UPDATE cms_settings SET migration_verified=1,writes_paused=0");
+ const source={title:"Layanan lama",slug:{current:"layanan-lama"},shortDesc:"Ringkasan asli",icon:{asset:{_ref:"image-fixture"}},description:[{_type:"block",children:[{text:"Isi asli"}]}]};
+ db.prepare("INSERT INTO cms_documents(id,type,published_json,revision,updated_at) VALUES(?, 'layanan', ?, 1, 1)").run("legacy-service",JSON.stringify(source));
+ // Builder must obtain media references from the ready asset registry. Test mapping independently of the source.
+ const initial=initialPage("layanan",source,[{id:"image-fixture",url:"/migrated-media/image-fixture.png"}]);
+ assert.equal(initial.hero.image,"/migrated-media/image-fixture.png");assert.equal(initial.hero.text,"Ringkasan asli");assert.equal(initial.blocks[0].text,"Isi asli");
+ function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
+ const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true",CMS_WRITES_ENABLED:"true",ASSETS:{fetch:()=>new Response("Legacy original")}};
+ const path="https://cms.test/admin/cms/builder";
+ const list=()=>builderAdmin(new Request(path),env,"test@example.test",new URL(path));
+ const open=()=>{const url=new URL("https://cms.test/admin/cms/compose"),body=new URLSearchParams({type:"layanan",id:"legacy-service"});return cmsAdmin(new Request(url,{method:"POST",headers:{Origin:url.origin,"Content-Length":String(body.toString().length)},body}),env,"test@example.test",url)};
+ try{
+  assert.match(await (await list()).text(),/Layanan lama[\s\S]*Buka sebagai draft/);
+  const draft=await open();assert.equal(draft.status,303);
+  assert.equal((await open()).headers.get("Location"),draft.headers.get("Location"));
+  const row=db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE kind='page'").get();assert.equal(row.published_json,null);assert.equal(JSON.parse(row.draft_json).blocks[0].text,"Isi asli");
+  assert.equal(JSON.parse(db.prepare("SELECT published_json FROM cms_documents WHERE id='legacy-service'").get().published_json).title,"Layanan lama");
+  assert.match(await (await list()).text(),/Layanan lama[\s\S]*Draft editor[\s\S]*Buka editor/);
+  const pub=await site.fetch(new Request("https://www.solusi-sertifikat.com/layanan/layanan-lama/"),env);assert.equal(await pub.text(),"Legacy original");
+ }finally{db.close()}
+});

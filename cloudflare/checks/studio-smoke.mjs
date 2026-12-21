@@ -47,6 +47,12 @@ try{
  await frame.getByRole("heading",{name:"Blok B",exact:true}).waitFor({timeout:12000});
  const headings=await frame.locator("main h2").allTextContents();
  assert.deepEqual(headings,["Blok B","Blok A"]);
+ await page.locator('[data-layer-index="1"]').dragTo(page.locator('[data-layer-index="0"]'),{targetPosition:{x:12,y:4}});
+ await frame.getByRole("heading",{name:"Blok A",exact:true}).waitFor();
+ assert.match(await page.locator('[data-select-node="block-0"]').textContent(),/^Blok A/);
+ await page.locator('[data-layer-index="1"]').dragTo(page.locator('[data-layer-index="0"]'),{targetPosition:{x:12,y:4}});
+ assert.match(await page.locator('[data-select-node="block-0"]').textContent(),/^Blok B/);
+ await frame.locator('[data-studio-node="block-0"]').getByRole("heading",{name:"Blok B",exact:true}).waitFor();
  // Choose from actual visual canvas and directly edit the heading.
  await frame.getByRole("heading",{name:"Blok B",exact:true}).dblclick();
  const editing=frame.locator('[data-studio-field="title"][contenteditable="true"]');
@@ -144,5 +150,5 @@ try{
  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
- console.log("Visual studio: selectable canvas, inline editing, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
+ console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
 }finally{await browser?.close();server.close();db.close()}

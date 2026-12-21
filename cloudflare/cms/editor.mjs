@@ -1,4 +1,4 @@
-import {defaultPage,validSlug,legacyRoute,serialize,esc} from "../builder/model.mjs";
+import {defaultPage,validSlug,legacyRoute,serialize,esc,safeImage} from "../builder/model.mjs";
 import {validId} from "./model.mjs";
 
 const sections=new Map([["post","berita"],["layanan","layanan"],["promo","promo"]]);
@@ -16,12 +16,17 @@ function plain(value){
   if(!Array.isArray(value))return "";
   return value.map(b=>Array.isArray(b?.children)?b.children.map(c=>typeof c?.text==="string"?c.text:"").join(""):"").filter(Boolean).join("\n\n");
 }
-export function initialPage(type,doc){
+export function initialPage(type,doc,media=[]){
   const section=sections.get(type);
   const slug=typeof doc.slug==="string"?doc.slug:doc.slug?.current;
   const route=legacyRoute("/"+section+"/"+slug);
   if(!section||!validSlug(slug)||!route||typeof doc.title!=="string"||!doc.title.trim())throw Error("Judul atau slug tidak sesuai.");
   const page={...defaultPage(),title:doc.title.trim(),route,description:plain(doc.excerpt||doc.shortDesc).slice(0,300)};
+  const ref=(type==="layanan"?doc.icon:type==="promo"?doc.image:doc.mainImage)?.asset?._ref;
+  const cover=typeof ref==="string"?media.find(m=>m.id===ref)?.url:"";
+  if(safeImage(cover))page.hero.image=cover;
+  if(type==="layanan"&&typeof doc.shortDesc==="string")page.hero.text=doc.shortDesc.slice(0,1200);
+  if(type==="promo"&&typeof doc.period==="string")page.hero.text=doc.period.slice(0,1200);
   const body=plain(doc.body||doc.description);
   if(page.title.length>160||body.length>72000)throw Error("Konten terlalu panjang untuk editor blok.");
   for(let i=0;i<body.length;i+=6000)page.blocks.push({type:"text",text:body.slice(i,i+6000)});
@@ -42,7 +47,11 @@ export async function compose(request,env,actor){
     doc=JSON.parse(row.draft_json||row.published_json);
   }else doc={slug:form.get("slug"),title:form.get("title")};
   let page,body;
-  try{page=initialPage(type,doc);body=serialize(page)}catch{return reject("Periksa judul, panjang teks, dan slug. Arsip asli tidak diubah.")}
+  try{
+   const MIME={"image/jpeg":"jpg","image/jpg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif","image/bmp":"bmp"};
+   const media=id?(await db.prepare("SELECT id,mime FROM cms_assets WHERE state='ready' AND mime LIKE 'image/%' LIMIT 1000").all()).results.filter(x=>MIME[x.mime]).map(x=>({id:x.id,url:"/migrated-media/"+x.id+"."+MIME[x.mime]})):[];
+   page=initialPage(type,doc,media);body=serialize(page)
+  }catch{return reject("Periksa judul, panjang teks, dan slug. Arsip asli tidak diubah.")}
   const key="page:"+sections.get(type)+"-"+crypto.randomUUID();
   const open=k=>new Response(null,{status:303,headers:{Location:"/admin/cms/builder/edit?key="+encodeURIComponent(k),"Cache-Control":"no-store"}});
   const existing=await db.prepare("SELECT key FROM cms_builder_items WHERE json_extract(draft_json,'$.route')=? OR json_extract(published_json,'$.route')=? LIMIT 1").bind(page.route,page.route).first();
