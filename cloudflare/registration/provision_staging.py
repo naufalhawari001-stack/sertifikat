@@ -140,18 +140,27 @@ def smoke():
         if attempt == 11:
             fail("Worker health could not be verified")
         time.sleep(10)
-    def assert_status(path, expected, method="GET", headers=None):
+    def assert_status(path, expected, expected_error, method="GET", headers=None, data=None):
+        request_headers={"User-Agent":"SolusiSertifikat-Staging-Smoke/1.0","Accept":"application/json",**(headers or {})}
+        req=urllib.request.Request(base+path,method=method,headers=request_headers,data=data)
         try:
-            req=urllib.request.Request(base+path,method=method,headers=headers or {})
             with urllib.request.urlopen(req,timeout=15) as r:
                 status=r.status
+                body=r.read(4096)
         except urllib.error.HTTPError as exc:
             status=exc.code
-        if status!=expected:
-            fail(f"Unexpected {path} response: {status}, expected {expected}")
-    assert_status("/admin",403)
-    assert_status("/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP",403)
-    assert_status("/api/registrations",503,"POST",{"Origin":base})
+            body=exc.read(4096)
+        try:
+            message=json.loads(body).get("error")
+        except (ValueError, AttributeError):
+            message=body.decode("utf-8",errors="replace") if body == "Akses admin ditolak. Masuk melalui Cloudflare Access.".encode() else None
+        if status!=expected or message!=expected_error:
+            label = "origin rejected" if message=="Permintaan tidak diizinkan." else "host rejected" if message=="Alamat tidak diizinkan." else "other or edge response"
+            fail(f"Unexpected {path} response: HTTP {status}, {label}; expected {expected}")
+    assert_status("/admin",403,"Akses admin ditolak. Masuk melalui Cloudflare Access.")
+    assert_status("/admin/registrations/00000000-0000-4000-8000-000000000000/file/ekTP",403,"Akses admin ditolak. Masuk melalui Cloudflare Access.")
+    assert_status("/api/registrations",403,"Permintaan tidak diizinkan.","POST",{"Origin":"https://invalid.example","Content-Type":"application/x-www-form-urlencoded"},b"")
+    assert_status("/api/registrations",503,"Pendaftaran belum dibuka.","POST",{"Origin":base,"Content-Type":"application/x-www-form-urlencoded"},b"")
     print("Staging health passed; public registration closed; anonymous admin/file access denied.",flush=True)
     print("Staging URL: "+base,flush=True)
 
