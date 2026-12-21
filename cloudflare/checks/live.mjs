@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright-core";
+const base="https://www.solusi-sertifikat.com";
+const preview="https://solusi-sertifikat-web-preview.naufalhawari001.workers.dev";
+const admin="https://solusi-sertifikat-registration.naufalhawari001.workers.dev";
+const get=url=>fetch(url,{redirect:"manual",signal:AbortSignal.timeout(20000)});
+const apex=await get("https://solusi-sertifikat.com/berita/?check=1");
+assert.equal(apex.status,308);assert.equal(apex.headers.get("location"),base+"/berita/?check=1");
+for(const path of ["/admin","/admin/cms","/admin/cms/builder","/admin/cms/builder/media"]){
+ const r=await get(admin+path);
+ assert.ok([302,303,307,308].includes(r.status));
+ assert.ok(new URL(r.headers.get("location")).origin==="https://spring-hill-ca5a.cloudflareaccess.com");
+}
+console.log("Apex 308 and four anonymous Access redirects passed");
+const xml=await (await get(base+"/sitemap.xml")).text();
+const urls=[...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(x=>x[1]);
+assert.ok(urls.length>=32);
+const media=new Set(),failures=[];
+for(const url of urls){
+ assert.equal(new URL(url).origin,base);
+ const r=await get(url),body=await r.text();
+ if(r.status!==200||r.headers.get("X-Solusi-Site")!=="cloudflare"||/noindex/i.test(r.headers.get("X-Robots-Tag")||"")||!body.includes('rel="canonical"')||body.includes("cdn.sanity.io"))failures.push(url+" "+r.status);
+ for(const m of body.matchAll(/\/migrated-media\/[a-zA-Z0-9_.-]+/g))media.add(m[0]);
+}
+for(const path of media){
+ const r=await get(base+path);
+ if(!r.ok||r.headers.get("content-type")?.includes("text/html"))failures.push(path);
+ await r.body?.cancel();
+}
+console.log("Checked",urls.length,"production pages and",media.size,"media URLs",failures);
+const browser=await chromium.launch({channel:"chrome",headless:true});
+try{
+ for(const host of [base,preview]){
+   const page=await browser.newPage();
+   page.on("pageerror",e=>failures.push([host,e.name,e.message.slice(0,140)]));
+   const scripts=new Set();
+   page.on("request",r=>{if(r.resourceType()==="script")scripts.add(new URL(r.url()).pathname)});
+   for(const path of ["/","/berita/","/layanan/","/pendaftaran/","/kontak/"]){
+     const response=await page.goto(host+path,{waitUntil:"networkidle"});
+     if(!response.ok())failures.push(host+path);
+   }
+   console.log(host,"scripts",scripts.size,"public.js",Array.from(scripts).filter(x=>x.endsWith("/public.js")));
+   await page.close();
+ }
+}finally{await browser.close()}
+assert.ok(media.size>0);
+assert.deepEqual(failures,[]);
