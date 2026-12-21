@@ -1,0 +1,26 @@
+name: Solusi Sertifikat - integrated admin tests
+on:
+
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths:
+      - ".github/workflows/cloudflare-admin-staging.yml"
+      - "cloudflare/registration/*.mjs"
+      - "cloudflare/cms/*.mjs"
+      - "cloudflare/builder/**"
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Synthetic tests
+        run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs cloudflare/builder/builder.test.mjs

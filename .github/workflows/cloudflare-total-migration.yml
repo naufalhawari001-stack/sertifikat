@@ -1,0 +1,55 @@
+name: Cloudflare total migration - foundation and inventory
+on:
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths:
+      - ".github/workflows/cloudflare-total-migration.yml"
+      - "cloudflare/cms/copy_snapshot.py"
+      - "cloudflare/cms/inventory.py"
+      - "cloudflare/cms/provision.py"
+      - "cloudflare/cms/migrations/**"
+      - "cloudflare/cms/test_snapshot.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sertifikat-cms-migration
+  cancel-in-progress: false
+jobs:
+  foundation:
+    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Synthetic tests only
+        run: node --experimental-strip-types --test cloudflare/cms/cms.test.mjs cloudflare/registration/registration.test.mjs
+      - name: Snapshot synthetic safety tests
+        working-directory: cloudflare/cms
+        run: python3 -m unittest test_snapshot.py
+      - name: Provision separate CMS D1 and apply schema (no production switch)
+        working-directory: cloudflare/cms
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: |
+          python3 provision.py
+          npx --yes wrangler@4 d1 migrations apply sertifikat-cms --remote --config .wrangler.cms.toml
+      - name: Read-only Sanity inventory (counts and byte estimates only)
+        working-directory: cloudflare/cms
+        env:
+          SANITY_PROJECT_ID: "zf9y0slv"
+          SANITY_DATASET: "production"
+          SANITY_API_VERSION: "2024-01-01"
+        run: python3 inventory.py
+      - name: Copy and verify public-content snapshot into private storage
+        working-directory: cloudflare/cms
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: python3 copy_snapshot.py

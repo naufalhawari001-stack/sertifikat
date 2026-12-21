@@ -1,0 +1,26 @@
+name: Check live site and CMS boundaries
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-live-check.yml","cloudflare/checks/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
+      - name: Verify production sitemap, media, redirects, OTP and clean Chrome
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node studio-smoke.mjs
+          node live.mjs

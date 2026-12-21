@@ -1,0 +1,27 @@
+name: CMS RBAC safety checks
+on:
+  push:
+    branches: [feat/cms-user-rbac]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Unit and integration tests (isolated SQLite)
+        run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
+      - name: Browser end-to-end tests
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node users-smoke.mjs
+          node studio-smoke.mjs

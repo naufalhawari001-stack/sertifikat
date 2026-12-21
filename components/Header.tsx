@@ -8,7 +8,16 @@ import {
   FaInstagram, FaLinkedinIn, FaYoutube, FaChevronDown, FaBars, FaTimes 
 } from 'react-icons/fa';
 
-export default function Header() {
+type MenuItem={label:string;href:string;children?:MenuItem[]};
+type HeaderSettings={brand?:string;logo?:string;primary?:string;headerNote?:string};
+function StudioMenu({items,mobile,onNavigate}:{items:MenuItem[];mobile?:boolean;onNavigate?:()=>void}){
+ return <>{items.map((item,i)=>item.children?.length?<details key={i} className={mobile?"border-b border-gray-100 pb-2":"relative"}>
+ <summary className="cursor-pointer list-none flex items-center gap-1 px-2 py-2 hover:text-green-700">{item.label}<FaChevronDown aria-hidden="true" className="text-[10px]"/></summary>
+ <div className={mobile?"grid gap-2 pl-4 py-2":"absolute top-full left-0 min-w-56 max-w-72 bg-[#222244] text-white shadow-xl rounded-md p-3 z-50 grid gap-2 normal-case"}>
+ {item.href&&<a href={item.href} onClick={onNavigate} className="block px-2 py-1">{item.label}</a>}
+ {item.children.map((child,j)=><a key={j} href={child.href} onClick={onNavigate} className="block px-2 py-1 hover:text-green-500">{child.label}</a>)}</div></details>:<a key={i} href={item.href} onClick={onNavigate} className={mobile?"border-b border-gray-100 pb-2 hover:text-green-600":"px-2 py-2 hover:text-green-600"}>{item.label}</a>)}</>
+}
+export default function Header({customMenu,settings}:{customMenu?:MenuItem[];settings?:HeaderSettings}={}) {
   const [currentDate, setCurrentDate] = useState("");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isTrainingMenuOpen, setIsTrainingMenuOpen] = useState(false);
@@ -27,7 +36,7 @@ export default function Header() {
   return (
     <>
       {/* === TOP BAR (HITAM KEBIRUAN) === */}
-      <div className="bg-[#222244] text-white text-xs py-2.5 transition-all z-50 relative">
+      <div className="bg-[#222244] text-white text-xs py-2.5 transition-all z-50 relative" style={settings?.primary?{backgroundColor:settings.primary}:undefined}>
         <div className="w-full px-4 md:px-8 flex justify-start md:justify-between items-center gap-4">
            
            {/* KIRI: Jam / Tanggal */}
@@ -64,6 +73,7 @@ export default function Header() {
         </div>
       </div>
 
+      {settings?.headerNote&&<div className="text-center text-sm py-2 px-4" style={{color:settings.primary}}>{settings.headerNote}</div>}
       {/* === NAVBAR (EFEK KACA LEBIH TRANSPARAN) === */}
       {/* bg-white/30 = Transparan 30% */}
       {/* backdrop-blur-lg = Efek buram kaca kamar mandi */}
@@ -73,8 +83,8 @@ export default function Header() {
           {/* LOGO */}
           <Link href="/" className="flex min-w-0 items-center mr-3">
              <Image 
-               src="/logo-ss-long.png" 
-               alt="Solusi Sertifikasi Sulteng" 
+               src={settings?.logo||"/logo-ss-long.png"} 
+               alt={settings?.brand||"Solusi Sertifikasi Sulteng"} 
                width={1137} 
                height={279} 
                sizes="(min-width: 1536px) 280px, (min-width: 640px) 220px, 180px"
@@ -84,7 +94,8 @@ export default function Header() {
           </Link>
           
           {/* MENU DESKTOP */}
-          <nav className="hidden xl:flex shrink-0 items-center text-[12px] 2xl:text-[13px] font-bold text-gray-800 space-x-1 uppercase tracking-wide">
+          <nav className={customMenu?"hidden xl:flex flex-wrap items-center justify-end gap-1 text-[12px] font-bold text-gray-800":"hidden xl:flex shrink-0 items-center text-[12px] 2xl:text-[13px] font-bold text-gray-800 space-x-1 uppercase tracking-wide"}>
+            {customMenu?<StudioMenu items={customMenu}/>:<>
             <Link href="/" className="hover:text-green-600 px-3 py-2">Beranda</Link>
             <span className="text-gray-400">|</span>
             
@@ -161,7 +172,7 @@ export default function Header() {
             <Link href="/berita" className="hover:text-green-600 px-3 py-2">Berita</Link>
             <span className="text-gray-400">|</span>
             <Link href="/daftar-klien" className="hover:text-green-600 px-3 py-2">Klien Kami</Link>
-          </nav>
+          </>}</nav>
 
           {/* SOSMED (Desktop Only) */}
           <div className="hidden 2xl:flex shrink-0 items-center space-x-2 ml-2">
@@ -190,6 +201,7 @@ export default function Header() {
         {isMobileMenuOpen && (
             <div className="xl:hidden w-full bg-white shadow-xl border-t border-gray-100 absolute top-full left-0 max-h-[calc(100dvh-110px)] overflow-y-auto pb-20 animate-fade-in-down z-50">
                 <div className="flex flex-col p-6 space-y-4 font-bold text-[#222244]">
+                    {customMenu?<StudioMenu items={customMenu} mobile onNavigate={()=>setIsMobileMenuOpen(false)}/>:<>
                     <Link href="/" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">BERANDA</Link>
                     <Link href="/layanan" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">LAYANAN</Link>
                     <details className="group border-b border-gray-100 pb-2">
@@ -205,7 +217,8 @@ export default function Header() {
                     <Link href="/dokumen" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">DOKUMEN</Link>
                     <Link href="/berita" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">BERITA</Link>
                     <Link href="/kontak" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">KONTAK</Link>
-					<Link href="/klien-kami" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">Klien Kami</Link>
+					<Link href="/daftar-klien" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">Klien Kami</Link>
+                    </>}
                 </div>
             </div>
         )}

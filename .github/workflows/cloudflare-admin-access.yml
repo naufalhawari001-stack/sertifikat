@@ -1,0 +1,186 @@
+name: Configure Solusi Sertifikat admin login (guarded)
+on:
+  push:
+    branches: [main, feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-admin-access.yml", "cloudflare/registration/*.mjs", "cloudflare/cms/*.mjs", "cloudflare/builder/*.mjs"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sertifikat-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  configure:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: f7d4e47cc81ad1a21981b162efa54ded
+      CLOUDFLARE_ACCESS_TOKEN: ${{ secrets.CLOUDFLARE_ACCESS_TOKEN }}
+      SOLUSI_ADMIN_EMAIL: ${{ secrets.SOLUSI_ADMIN_EMAIL }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Verify existing explicit email-only OTP Access application
+        id: access
+        run: |
+          python3 - <<'PY'
+          import os,re,json,urllib.request,urllib.error,tempfile
+          email=os.environ.get("SOLUSI_ADMIN_EMAIL","").strip().lower()
+          if not email:
+              raise SystemExit("SOLUSI_ADMIN_EMAIL is missing; no Cloudflare changes made.")
+          if not re.fullmatch(r"[^\s,@]+@[^\s,@]+\.[^\s,@]+",email) or len(email)>254:
+              raise SystemExit("Invalid single administrator email.")
+          token=os.environ.get("CLOUDFLARE_ACCESS_TOKEN","").strip()
+          if not token: raise SystemExit("CLOUDFLARE_ACCESS_TOKEN is missing; no Cloudflare changes made.")
+          base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          target="solusi-sertifikat-registration.naufalhawari001.workers.dev/admin"
+          name="Solusi Sertifikat Admin CMS"
+          def call(path,method="GET",body=None):
+              req=urllib.request.Request(base+path,method=method,data=json.dumps(body).encode() if body is not None else None,headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=30) as r:data=json.load(r)
+              except urllib.error.HTTPError as e:
+                  raise SystemExit(f"Cloudflare {method} {path} returned HTTP {e.code}; no authentication bypass enabled.")
+              if not data.get("success"):raise SystemExit("Cloudflare request did not succeed.")
+              return data.get("result")
+          org=call("/access/organizations")
+          issuer=str(org.get("auth_domain","")).strip().removeprefix("https://").rstrip("/")
+          if issuer!="spring-hill-ca5a.cloudflareaccess.com":raise SystemExit("Unexpected Zero Trust team; stop.")
+          providers=call("/access/identity_providers")
+          otp=[p for p in providers if p.get("type")=="onetimepin"]
+          if not otp:
+              # No paid entitlement or plan changes: add only the free OTP identity provider.
+              p=call("/access/identity_providers","POST",{"name":"One-time PIN login","type":"onetimepin","config":{}})
+              otp=[p]
+          if len(otp)!=1 or not otp[0].get("id"):raise SystemExit("Ambiguous OTP provider; stop.")
+          provider=otp[0]["id"]
+          def domains(app):
+              return [app.get("domain","")]+[d.get("uri","") for d in app.get("destinations",[]) if isinstance(d,dict)]+(app.get("self_hosted_domains") or [])
+          apps=call("/access/apps")
+          matches=[a for a in apps if a.get("name")==name or target in domains(a)]
+          if len(matches)>1:raise SystemExit("Ambiguous admin app; no changes.")
+          if matches: app=matches[0]
+          else:
+              app=call("/access/apps","POST",{"name":name,"type":"self_hosted","destinations":[{"type":"public","uri":target}],"allowed_idps":[provider],"session_duration":"8h","app_launcher_visible":False,"policies":[{"name":"Primary administrator only","decision":"allow","include":[{"email":{"email":email}}],"precedence":1}]})
+          app=call("/access/apps/"+app["id"])
+          if app.get("name")!=name or target not in domains(app) or app.get("type")!="self_hosted" or set(app.get("allowed_idps",[]))!={provider}:raise SystemExit("Access application verification failed.")
+          # Reject unexpected destinations. Only the dedicated admin path may be protected.
+          if any(d and d not in {target,target+"/*"} for d in domains(app)):raise SystemExit("Unexpected Access destination.")
+          policies=call("/access/apps/"+app["id"]+"/policies")
+          if len(policies)!=1:raise SystemExit("Unexpected policy count.")
+          policy=policies[0]
+          if policy.get("decision")!="allow" or {"email":{"email":email}} not in policy.get("include",[]) or any(set(i)!={"email"} for i in policy.get("include",[])) or policy.get("exclude") or policy.get("require"):raise SystemExit("Unexpected Access policy.")
+          aud=app.get("aud","")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}",aud):raise SystemExit("Application audience missing or invalid.")
+          print("Access application verified: explicit approved emails, OTP, dedicated admin path.")
+          print("::add-mask::"+aud)
+          import time
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          req=urllib.request.Request("https://"+issuer+"/cdn-cgi/access/certs",headers={"Accept":"application/json","User-Agent":"SolusiSertifikat-Access/1.0"})
+          with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as resp:
+              keys=[{k:j[k] for k in ("kty","kid","n","e")} for j in json.load(resp)["keys"] if j.get("kty")=="RSA"]
+          if not keys:raise SystemExit("No RSA signing keys.")
+          backup=json.dumps(dict(issuer="https://"+issuer,at=int(time.time()*1000),keys=keys))
+          path=os.path.join(os.environ["RUNNER_TEMP"],"solusi-admin-access.json")
+          fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+          with os.fdopen(fd,"w") as f:json.dump({"ACCESS_ISSUER":"https://"+issuer,"ACCESS_AUD":aud,"ADMIN_EMAILS":email,"ACCESS_JWKS":backup},f)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("ready=true\n")
+          PY
+      - uses: actions/checkout@v4
+        if: steps.access.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.access.outputs.ready == 'true'
+        with:
+          node-version: "22"
+      - name: Verify synthetic security tests
+        if: steps.access.outputs.ready == 'true'
+        run: node --experimental-strip-types --test cloudflare/*/*.test.mjs
+      - name: Verify browser editing before admin deployment
+        if: steps.access.outputs.ready == 'true'
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node studio-smoke.mjs
+          node users-smoke.mjs
+      - name: Check verified migration without overriding editorial pause
+        run: |
+          cd cloudflare/cms
+          python3 - <<'PYTHON'
+          from copy_snapshot import sql,require
+          require(sql("SELECT migration_verified FROM cms_settings WHERE singleton=1")==[{"migration_verified":1}],"CMS not verified")
+          require(sql("SELECT state FROM cms_source_snapshot WHERE singleton=1")==[{"state":"verified"}],"Unverified snapshot")
+          PYTHON
+      - name: Verify existing restricted Turnstile widget with read-only access
+        run: python3 cloudflare/registration/turnstile.py
+      - name: Apply additive CMS role migration
+        run: python3 scripts/apply_cms_rbac.py
+      - name: Deploy authenticated Worker and preserve the D1 pause switch
+        if: steps.access.outputs.ready == 'true'
+        working-directory: cloudflare/registration
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/solusi-admin-access.json"' EXIT
+          cat > .wrangler.integrated.toml <<'EOF'
+          name = "solusi-sertifikat-registration"
+          main = "worker.mjs"
+          compatibility_date = "2026-01-01"
+          workers_dev = true
+          preview_urls = false
+          keep_vars = false
+          [vars]
+          PUBLIC_HOST = "solusi-sertifikat-registration.naufalhawari001.workers.dev"
+          REGISTRATION_ENABLED = "true"
+          CMS_WRITES_ENABLED = "true"
+          BUILDER_WRITES_ENABLED = "true"
+          R2_BUDGET_BYTES = "1073741824"
+          DAILY_REGISTRATIONS = "15"
+          MONTHLY_REGISTRATIONS = "200"
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "sertifikat-pendaftaran"
+          database_id = "ed9cb1e9-3f2d-4831-8960-89c75dfdbcdb"
+          [[d1_databases]]
+          binding = "CMS_DB"
+          database_name = "sertifikat-cms"
+          database_id = "0896659a-24cd-46ba-91b0-a4a20131aa0a"
+          [[r2_buckets]]
+          binding = "FILES"
+          bucket_name = "sertifikat-pendaftaran-private"
+          [[r2_buckets]]
+          binding = "CMS_MEDIA"
+          bucket_name = "sertifikat-cms-media-private"
+          [triggers]
+          crons = ["17 * * * *"]
+          EOF
+          npx --yes wrangler@4 deploy --config .wrangler.integrated.toml --secrets-file "$RUNNER_TEMP/solusi-admin-access.json"
+      - name: Confirm anonymous Access redirects and registration guard
+        if: steps.access.outputs.ready == 'true'
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.error,urllib.parse,json,time
+          base="https://solusi-sertifikat-registration.naufalhawari001.workers.dev"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          op=urllib.request.build_opener(NoRedirect())
+          op.addheaders=[("User-Agent","SolusiSertifikat-Staging-Smoke/1.0")]
+          for attempt in range(10):
+              try:
+                  op.open(base+"/admin/cms/builder",timeout=15)
+              except urllib.error.HTTPError as e:
+                  location=e.headers.get("Location","")
+                  if e.code in (302,303,307,308) and urllib.parse.urlsplit(location).scheme=="https" and urllib.parse.urlsplit(location).hostname=="spring-hill-ca5a.cloudflareaccess.com":break
+              if attempt==9:raise SystemExit("Access redirect not verified; editor remains locked.")
+              time.sleep(6)
+          with op.open(base+"/health",timeout=15) as r:
+              health=json.load(r)
+              assert health["ok"] and isinstance(health["registrationOpen"],bool)
+          with op.open(base+"/pendaftaran",timeout=15) as r:
+              html=r.read().decode()
+              assert ("data-sitekey=" in html)==health["registrationOpen"]
+              assert "no-store" in r.headers["Cache-Control"]
+          print("Registration accepting applications:",health["registrationOpen"])
+          print("Admin redirect and registration controls verified.")
+          PY

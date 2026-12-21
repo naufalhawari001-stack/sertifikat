@@ -1,0 +1,46 @@
+name: Check Cloudflare Access readiness (read only)
+on:
+  push:
+    branches: [feat/cloudflare-total-migration]
+    paths: [".github/workflows/cloudflare-access-readiness.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Access API permission and admin hostname
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error
+          account="f7d4e47cc81ad1a21981b162efa54ded"
+          base="https://api.cloudflare.com/client/v4/accounts/"+account
+          host="solusi-sertifikat-registration.naufalhawari001.workers.dev"
+          def get(path):
+              req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"]})
+              with urllib.request.urlopen(req,timeout=20) as r:return json.load(r)
+          try:
+              data=get("/access/apps")
+          except urllib.error.HTTPError as e:
+              print("Access applications API HTTP status:",e.code)
+              print("Access configuration cannot be inspected with this deployment token.")
+              raise SystemExit(0)
+          if not data.get("success"):
+              print("Access apps response unsuccessful; manual configuration required.")
+              raise SystemExit(0)
+          apps=data.get("result",[])
+          print("Access applications:",len(apps))
+          matches=[]
+          for app in apps:
+              urls=[app.get("domain","")]
+              urls.extend(d.get("uri","") for d in app.get("destinations",[]) if isinstance(d,dict))
+              urls.extend(app.get("self_hosted_domains") or [])
+              if any(isinstance(u,str) and host in u for u in urls):matches.append(app)
+          print("Applications matching deployed admin host:",len(matches))
+          print("Matching app has audience:",any(bool(a.get("aud")) for a in matches))
+          print("No credentials, personal emails or audience identifiers logged. No changes made.")
+          PY

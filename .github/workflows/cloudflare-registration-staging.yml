@@ -1,0 +1,51 @@
+name: Solusi Sertifikat - Cloudflare closed staging
+on:
+  push:
+    branches: [feat/cloudflare-private-registration]
+    paths:
+      - ".github/workflows/cloudflare-registration-staging.yml"
+      - "cloudflare/registration/**"
+      - "lib/training-registration.ts"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sertifikat-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/feat/cloudflare-private-registration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Local tests (synthetic data only)
+        run: node --experimental-strip-types --test cloudflare/registration/registration.test.mjs
+      - name: Provision dedicated D1 and apply migration
+        working-directory: cloudflare/registration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: |
+          python3 provision_staging.py d1
+          npx --yes wrangler@4 d1 migrations apply sertifikat-pendaftaran --remote --config .wrangler.d1.toml
+      - name: Provision and verify private R2 (no paid upgrade)
+        working-directory: cloudflare/registration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: python3 provision_staging.py storage
+      - name: Deploy closed Worker
+        working-directory: cloudflare/registration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "f7d4e47cc81ad1a21981b162efa54ded"
+        run: npx --yes wrangler@4 deploy --config .wrangler.staging.toml
+      - name: Verify endpoint remains closed and anonymous admin denied
+        working-directory: cloudflare/registration
+        run: python3 provision_staging.py smoke
