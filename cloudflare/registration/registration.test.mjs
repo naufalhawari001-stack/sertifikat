@@ -83,6 +83,9 @@ test("signed Access JWT permits authorized admin; wrong audience, expired, forge
     assert.equal((await worker.fetch(req(await token({exp:1})),env)).status,403);
     assert.equal((await worker.fetch(req(await token({email:"other@example.test"})),env)).status,403);
     globalThis.fetch=live;assert.equal((await loadKeys(env.ACCESS_ISSUER,{})).keys[0].kid,jwk.kid);
+    assert.equal((await worker.fetch(req(valid),env)).headers.get("Referrer-Policy"),"same-origin");
+    const csrf=new Request(origin+"/admin/cms/builder/create",{method:"POST",headers:{"Cf-Access-Jwt-Assertion":valid,Origin:"null"}});
+    assert.equal((await worker.fetch(csrf,{...env,CMS_DB:{}})).status,403);
     const cookie=(jwt,extra={})=>new Request(origin+"/admin",{headers:{Cookie:"other=x; CF_Authorization="+jwt,...extra}});
     assert.equal((await worker.fetch(cookie(valid),env)).status,200);
     assert.equal((await worker.fetch(cookie(valid,{"Cf-Access-Jwt-Assertion":"invalid"}),env)).status,403);

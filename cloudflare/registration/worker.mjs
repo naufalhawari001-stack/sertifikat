@@ -5,7 +5,7 @@ import { cmsAdmin } from "../cms/admin.mjs";
 const HOUR=3600000, DAY=24*HOUR;
 const statuses=["submitted","review","revision","verified"];
 const statusLabels={uploading:"Unggahan berlangsung",submitted:"Baru masuk",review:"Sedang diperiksa",revision:"Perlu perbaikan",verified:"Terverifikasi",cleanup:"Pembersihan",failed:"Gagal"};
-const headers={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
+const headers={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","Referrer-Policy":"same-origin","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
 const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
 const cap=(v,fallback,max)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>=1?Math.min(n,max):fallback;};
 const limits=env=>({bytes:cap(env.R2_BUDGET_BYTES,1073741824,1073741824),daily:cap(env.DAILY_REGISTRATIONS,15,15),monthly:cap(env.MONTHLY_REGISTRATIONS,200,200)});
@@ -146,7 +146,14 @@ export default {
         const actor=await adminIdentity(request,env,diagnostic);
         if(!actor)return new Response("Akses admin ditolak. Referensi "+diagnostic.code,{status:403,headers});
         if(url.pathname==="/admin/cms/key-status")return response({source:diagnostic.source},200);
-        return await cmsAdmin(request,env,actor,url);
+        const page=await cmsAdmin(request,env,actor,url);
+        // Browser form POSTs need a non-opaque Origin for strict CSRF checks.
+        if(page.headers.get("Content-Type")?.includes("text/html")){
+          const result=new Response(page.body,page);
+          result.headers.set("Referrer-Policy","same-origin");
+          return result;
+        }
+        return page;
       }
       if(url.pathname==="/admin"||url.pathname.startsWith("/admin/"))return await admin(request,env,url);
       if(url.pathname==="/api/registrations"&&request.method==="POST")return await submit(request,env);
