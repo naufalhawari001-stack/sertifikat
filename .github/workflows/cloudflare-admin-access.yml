@@ -1,7 +1,7 @@
 name: Configure Solusi Sertifikat admin login (guarded)
 on:
   push:
-    branches: [feat/cloudflare-total-migration]
+    branches: [main, feat/cloudflare-total-migration]
     paths: [".github/workflows/cloudflare-admin-access.yml", "cloudflare/registration/*.mjs", "cloudflare/cms/*.mjs", "cloudflare/builder/*.mjs"]
   workflow_dispatch:
 permissions:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   configure:
-    if: github.ref == 'refs/heads/feat/cloudflare-total-migration'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/cloudflare-total-migration'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

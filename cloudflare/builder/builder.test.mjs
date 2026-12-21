@@ -51,3 +51,23 @@ test("published legacy alias renders and no draft data is requested",async()=>{
  const r=await publicWorker.fetch(new Request("https://site.test/kontak/"),{CMS_DB,ASSETS:{fetch:()=>new Response("legacy")}});
  assert.equal(r.status,200);assert.match(await r.text(),/Kontak baru/);assert.ok(reads.every(s=>s.includes("published_json")&&!s.includes("draft_json")));
 });
+
+test("SEO metadata is escaped, uses absolute public URLs and previews stay noindex",()=>{
+ const canonical="https://www.solusi-sertifikat.com/halaman/contoh/";
+ const p=parsePage(new URLSearchParams({title:"Contoh",seoTitle:"SEO",ogTitle:"A\" <script>",ogDescription:"Ringkasan",ogImage:"/logo-ss-long.png"}));
+ const output=renderPage(p,defaultSite(),{canonical});
+ assert.match(output,/<title>SEO \| Solusi Sertifikat<\/title>/);
+ assert.match(output,/<link rel="canonical" href="https:\/\/www.solusi-sertifikat.com\/halaman\/contoh\/"/);
+ assert.match(output,/property="og:title" content="A&quot; &lt;script&gt;"/);
+ assert.match(output,/property="og:image" content="https:\/\/www.solusi-sertifikat.com\/logo-ss-long.png"/);
+ assert.doesNotMatch(renderPage(p,defaultSite(),{canonical,preview:true}),/rel="canonical"|property="og:/);
+});
+test("sitemap combines legacy and published builder paths without duplicate or draft entries",async()=>{
+ const reads=[],legacy='<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.solusi-sertifikat.com/</loc></url><url><loc>https://www.solusi-sertifikat.com/kontak/</loc></url></urlset>';
+ const CMS_DB={prepare:s=>(reads.push(s),{first:async()=>({published_json:JSON.stringify({homeSlug:"home"})}),all:async()=>({results:[{key:"page:kontak",route:"/kontak"},{key:"page:home",route:""},{key:"page:baru",route:""},{key:"page:invalid",route:"/admin"}]})})};
+ const res=await publicWorker.fetch(new Request("https://www.solusi-sertifikat.com/sitemap.xml"),{CMS_DB,ASSETS:{fetch:()=>new Response(legacy,{headers:{"Content-Type":"application/xml"}})}});
+ const xml=await res.text();
+ assert.equal(res.status,200);assert.equal((xml.match(/<loc>https:\/\/www.solusi-sertifikat.com\/kontak\/<\/loc>/g)||[]).length,1);
+ assert.match(xml,/halaman\/baru\//);assert.doesNotMatch(xml,/\/admin|draft/);
+ assert.ok(reads.every(s=>s.includes("published_json")&&!s.includes("draft_json")));
+});

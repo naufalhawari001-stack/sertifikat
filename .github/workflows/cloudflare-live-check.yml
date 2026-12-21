@@ -2,7 +2,7 @@ name: Check live site and CMS boundaries
 on:
   workflow_dispatch:
   push:
-    branches: [feat/cloudflare-total-migration]
+    branches: [main, feat/cloudflare-total-migration]
     paths: [".github/workflows/cloudflare-live-check.yml","cloudflare/checks/**"]
 permissions:
   contents: read
