@@ -70,13 +70,14 @@ export default function Header() {
         <div className="w-full px-4 md:px-8 py-2 md:py-4 flex justify-between items-center">
           
           {/* LOGO */}
-          <Link href="/" className="flex items-center">
+          <Link href="/" className="flex min-w-0 items-center mr-3">
              <Image 
-               src="/logo-solusi.png" 
-               alt="Logo" 
-               width={300} 
-               height={100} 
-               className="h-12 md:h-20 w-auto object-contain" 
+               src="/logo-ss-long.png" 
+               alt="Solusi Sertifikasi Sulteng" 
+               width={1137} 
+               height={279} 
+               sizes="(min-width: 1280px) 280px, (min-width: 1024px) 200px, (min-width: 640px) 220px, 180px"
+               className="h-auto w-[180px] sm:w-[220px] lg:w-[200px] xl:w-[280px] max-w-full object-contain" 
                priority 
              />
           </Link>
