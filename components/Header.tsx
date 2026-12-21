@@ -8,9 +8,31 @@ import {
   FaInstagram, FaLinkedinIn, FaYoutube, FaChevronDown, FaBars, FaTimes 
 } from 'react-icons/fa';
 
+const trainingSchemes = [
+  {
+    name: "Skema Kemnaker",
+    courses: ["Ahli K3 Umum", "Petugas P3K"],
+  },
+  {
+    name: "Skema BNSP",
+    courses: [
+      "Pengawas Operasional Pertama (POP)",
+      "Pengawas Operasional Madya (POM)",
+      "Pengawas Operasional Utama (POU)",
+    ],
+  },
+];
+
+function trainingWhatsApp(scheme: string, course: string) {
+  return `https://wa.me/6289527862303?text=${encodeURIComponent(
+    `Halo Admin Solusi Sertifikat, saya ingin mendaftar training dan uji kompetensi ${scheme} - ${course}. Mohon informasi jadwal, persyaratan, dan biaya. Terima kasih.`
+  )}`;
+}
+
 export default function Header() {
   const [currentDate, setCurrentDate] = useState("");
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isTrainingMenuOpen, setIsTrainingMenuOpen] = useState(false);
 
   useEffect(() => {
     const dateStr = new Date().toLocaleDateString('id-ID', { 
@@ -67,7 +89,7 @@ export default function Header() {
       {/* bg-white/30 = Transparan 30% */}
       {/* backdrop-blur-lg = Efek buram kaca kamar mandi */}
       <header className="bg-white/30 backdrop-blur-lg shadow-sm sticky top-0 z-40 border-b border-white/20 transition-all">
-        <div className="w-full px-4 md:px-8 py-2 md:py-4 flex justify-between items-center">
+        <div className="w-full px-4 md:px-8 py-2 md:py-4 flex justify-between items-center gap-2">
           
           {/* LOGO */}
           <Link href="/" className="flex min-w-0 items-center mr-3">
@@ -76,14 +98,14 @@ export default function Header() {
                alt="Solusi Sertifikasi Sulteng" 
                width={1137} 
                height={279} 
-               sizes="(min-width: 1280px) 280px, (min-width: 1024px) 200px, (min-width: 640px) 220px, 180px"
-               className="h-auto w-[180px] sm:w-[220px] lg:w-[200px] xl:w-[280px] max-w-full object-contain" 
+               sizes="(min-width: 1536px) 280px, (min-width: 640px) 220px, 180px"
+               className="h-auto w-[180px] sm:w-[220px] 2xl:w-[280px] max-w-full object-contain" 
                priority 
              />
           </Link>
           
           {/* MENU DESKTOP */}
-          <nav className="hidden lg:flex items-center text-[13px] font-bold text-gray-800 space-x-1 uppercase tracking-wide">
+          <nav className="hidden xl:flex shrink-0 items-center text-[12px] 2xl:text-[13px] font-bold text-gray-800 space-x-1 uppercase tracking-wide">
             <Link href="/" className="hover:text-green-600 px-3 py-2">Beranda</Link>
             <span className="text-gray-400">|</span>
             
@@ -115,6 +137,47 @@ export default function Header() {
             
             <span className="text-gray-400">|</span>
             
+            {/* PENDAFTARAN TRAINING DAN UJI KOMPETENSI */}
+            <div
+              className="relative"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setIsTrainingMenuOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setIsTrainingMenuOpen(false);
+                  event.currentTarget.querySelector("button")?.focus();
+                }
+              }}
+            >
+              <button
+                type="button"
+                aria-expanded={isTrainingMenuOpen}
+                aria-controls="training-menu-desktop"
+                onClick={() => setIsTrainingMenuOpen(!isTrainingMenuOpen)}
+                className="flex items-center gap-1 px-2 py-2 text-left uppercase tracking-wide leading-tight hover:text-green-600"
+              >
+                <span>Pendaftaran Training<br />dan Uji Kompetensi</span>
+                <FaChevronDown aria-hidden="true" className={`shrink-0 text-[10px] transition-transform ${isTrainingMenuOpen ? "rotate-180" : ""}`} />
+              </button>
+              {isTrainingMenuOpen && (
+                <div id="training-menu-desktop" className="absolute top-full left-0 w-[340px] max-h-[70vh] overflow-y-auto bg-[#222244] shadow-2xl rounded-b-lg border-t-4 border-green-500 z-50 normal-case tracking-normal">
+                  {trainingSchemes.map((scheme) => (
+                    <div key={scheme.name} className="px-5 py-4 border-b border-gray-600/50">
+                      <span className="block text-xs font-extrabold text-[#4ade80] uppercase tracking-widest mb-2">{scheme.name}</span>
+                      {scheme.courses.map((course) => (
+                        <a key={course} href={trainingWhatsApp(scheme.name, course)} target="_blank" rel="noopener noreferrer" onClick={() => setIsTrainingMenuOpen(false)} className="block rounded px-1 py-2 text-sm text-white hover:text-[#4ade80] focus:text-[#4ade80]">
+                          {course}
+                        </a>
+                      ))}
+                    </div>
+                  ))}
+                  <p className="px-5 py-3 text-xs font-medium text-gray-300">Pendaftaran melalui WhatsApp</p>
+                </div>
+              )}
+            </div>
+            <span className="text-gray-400">|</span>
+
             {/* PROMO (Sudah Tidak Dropdown) */}
             <Link href="/promo" className="hover:text-green-600 px-3 py-2">Promo</Link>
             
@@ -132,18 +195,20 @@ export default function Header() {
           </nav>
 
           {/* SOSMED (Desktop Only) */}
-          <div className="hidden lg:flex items-center space-x-2 ml-4">
+          <div className="hidden 2xl:flex shrink-0 items-center space-x-2 ml-2">
               <a href="https://www.facebook.com/profile.php?id=61584794602126" className="h-8 w-8 bg-gray-100/80 rounded-full flex items-center justify-center text-gray-600 hover:bg-blue-600 hover:text-white transition"><FaFacebookF className="text-xs" /></a>
               <a href="#" className="h-8 w-8 bg-gray-100/80 rounded-full flex items-center justify-center text-gray-600 hover:bg-pink-600 hover:text-white transition"><FaInstagram className="text-xs" /></a>
               <a href="#" className="h-8 w-8 bg-gray-100/80 rounded-full flex items-center justify-center text-gray-600 hover:bg-blue-800 hover:text-white transition"><FaLinkedinIn className="text-xs" /></a>
           </div>
 
           {/* TOMBOL MOBILE (KANAN) */}
-          <div className="flex items-center gap-3 lg:hidden">
+          <div className="flex shrink-0 items-center gap-3 xl:hidden">
               <a href="tel:+6289527862303" className="bg-[#222244] text-white p-2.5 rounded-md hover:bg-blue-900 transition shadow-sm flex items-center justify-center">
                   <FaPhoneAlt className="text-sm" />
               </a>
               <button 
+                aria-label={isMobileMenuOpen ? "Tutup menu" : "Buka menu"}
+                aria-expanded={isMobileMenuOpen}
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
                 className="bg-[#222244] text-white p-2.5 rounded-md hover:bg-blue-900 transition shadow-sm flex items-center justify-center"
               >
@@ -154,10 +219,29 @@ export default function Header() {
 
         {/* MOBILE MENU DROPDOWN */}
         {isMobileMenuOpen && (
-            <div className="lg:hidden w-full bg-white shadow-xl border-t border-gray-100 absolute top-full left-0 h-screen overflow-y-auto pb-20 animate-fade-in-down z-50">
+            <div className="xl:hidden w-full bg-white shadow-xl border-t border-gray-100 absolute top-full left-0 max-h-[calc(100dvh-110px)] overflow-y-auto pb-20 animate-fade-in-down z-50">
                 <div className="flex flex-col p-6 space-y-4 font-bold text-[#222244]">
                     <Link href="/" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">BERANDA</Link>
                     <Link href="/layanan" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">LAYANAN</Link>
+                    <details className="group border-b border-gray-100 pb-2">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 uppercase hover:text-green-600 [&::-webkit-details-marker]:hidden">
+                        Pendaftaran Training dan Uji Kompetensi
+                        <FaChevronDown aria-hidden="true" className="shrink-0 text-xs transition-transform group-open:rotate-180" />
+                      </summary>
+                      <div className="mt-3 space-y-4 pl-3 border-l-2 border-green-500">
+                        {trainingSchemes.map((scheme) => (
+                          <div key={scheme.name}>
+                            <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-green-700">{scheme.name}</p>
+                            {scheme.courses.map((course) => (
+                              <a key={course} href={trainingWhatsApp(scheme.name, course)} target="_blank" rel="noopener noreferrer" onClick={() => setIsMobileMenuOpen(false)} className="block py-2 text-sm font-semibold hover:text-green-600">
+                                {course}
+                              </a>
+                            ))}
+                          </div>
+                        ))}
+                        <p className="text-xs font-normal text-gray-500">Pendaftaran melalui WhatsApp</p>
+                      </div>
+                    </details>
                     <Link href="/promo" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">PROMO</Link>
                     <Link href="/dokumen" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">DOKUMEN</Link>
                     <Link href="/berita" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">BERITA</Link>
