@@ -93,6 +93,7 @@ try{
  }
  // Exercise the production browser component with an intercepted published-design
  // response only. This does not write to the live CMS or change the actual banner.
+ if(process.env.VERIFY_HOME_HERO==="1"){
  const heroPage=await browser.newPage({viewport:{width:1280,height:720}});
  try{
    const design=await (await get(base+"/_ss/design")).json();
@@ -111,6 +112,7 @@ try{
     console.log("Homepage CMS hero: browser consumes published design, image, title, button and phone source; no live data changed");
    }
  }finally{await heroPage.close()}
+ }
  if(verifySecureUploads){
    const page=await browser.newPage({viewport:{width:390,height:844}});
    try{

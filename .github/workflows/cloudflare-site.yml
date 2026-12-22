@@ -121,7 +121,7 @@ jobs:
         working-directory: cloudflare/checks
         run: |
           npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
-          timeout 720s node live.mjs
+          VERIFY_HOME_HERO=1 timeout 720s node live.mjs
           node --input-type=module - <<'NODE'
           import assert from "node:assert/strict";
           const script=await fetch("https://www.solusi-sertifikat.com/_ss/visit.js?v=4",{cache:"no-store",signal:AbortSignal.timeout(20000)});
