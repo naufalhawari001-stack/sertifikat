@@ -12,6 +12,7 @@ function envFixture(){
   db.exec(readFileSync(new URL("./migrations/0002_program_status.sql",import.meta.url),"utf8"));
  db.exec(readFileSync(new URL("./migrations/0003_registration_notifications.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./migrations/0004_registration_editor.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./migrations/0005_registration_examples.sql",import.meta.url),"utf8"));
   db.exec("UPDATE registration_program_status SET paused=0");
   function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
   const DB={prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}}};
@@ -481,4 +482,54 @@ test("secure form shares published site chrome and documents have fictional guid
  assert.ok(!html.includes("RAHASIA DRAF"));assert.ok(!html.includes("_ss/analytics"));assert.match(csp,/form-action 'self'/);assert.match(csp,/img-src 'self' data: blob: https:\/\/www.solusi-sertifikat.com/);
  assert.equal(result.headers.get("Referrer-Policy"),"same-origin");
  db.close();
+});
+
+test("client example uploads are isolated, authorized, draft-only until publication, replaceable and removable",async()=>{
+ const {env,db,objects}=envFixture(),media=new Map();
+ env.CMS_MEDIA={async put(key,bytes){media.set(key,bytes);return {size:bytes.length}},async get(key){const bytes=media.get(key);return bytes?{body:bytes,size:bytes.length}:null},async head(key){const bytes=media.get(key);return bytes?{size:bytes.length}:null}};
+ const {exampleAdmin,examplePublicUrl,examplePreviewUrl}=await import("./example-media.mjs"),{registrationEditor}=await import("./editor.mjs"),{defaultContent,loadContent}=await import("./content.mjs"),{rolePermissions}=await import("../cms/rbac.mjs"),{documentExample}=await import("./guide.mjs");
+ const user={role:"administrator",permissions:rolePermissions("administrator"),email:"client@example.test"},reader={role:"administrator",permissions:new Set(["registration.read"]),email:"reader@example.test"};
+ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
+ const uploadUrl=new URL(origin+"/admin/registration-editor/example-upload");
+ const send=(body=png,headers={},actor=user)=>exampleAdmin(new Request(uploadUrl,{method:"POST",headers:{"Content-Type":"image/png",Origin:origin,"X-Example-Public":"yes",...headers},body}),env,uploadUrl,actor);
+ assert.equal((await send(png,{Origin:"https://evil.test"})).status,403);
+ assert.equal((await send(png,{},reader)).status,403);
+ assert.equal((await send(png,{"X-Example-Public":"no"})).status,400);
+ assert.equal((await send(Buffer.from("<svg>not an image</svg>"))).status,415);
+ assert.equal((await send(Buffer.alloc(1048577))).status,413);
+ const saved=await send();assert.equal(saved.status,201,await saved.clone().text());const {ref}=await saved.json();
+ assert.equal(media.size,1);assert.ok(media.has("registration-examples/"+ref));assert.equal(objects.size,0);
+ const publicRequest=ref=>worker.fetch(new Request(origin+examplePublicUrl(ref)),env);
+ assert.equal((await publicRequest(ref)).status,404);
+ const privateUrl=new URL(origin+examplePreviewUrl(ref));
+ assert.equal((await worker.fetch(new Request(privateUrl),env)).status,403);
+ const draftImage=await exampleAdmin(new Request(privateUrl),env,privateUrl,user);assert.equal(draftImage.status,200);assert.deepEqual(Buffer.from(await draftImage.arrayBuffer()),png);
+ const base=origin+"/admin/registration-editor",program=defaultContent().programs.find(p=>p.id===K3_UMUM);
+ const edit=async(tab,data)=>{const u=new URL(base+"/"+tab);return registrationEditor(new Request(u,{method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)}),env,u,user,()=>new Response("preview"))};
+ function programForm(revision,ref,operation="save"){
+  const data={revision:String(revision),operation,programId:program.id,name:program.name,scheme:program.scheme,active:"1",requiresCompanyChoice:"1",eligibility:program.eligibility.join("\n"),rowCount:String(program.documents.length)};
+  program.documents.forEach((d,i)=>{for(const [k,v] of Object.entries(d)){if(k==="required"||k==="companyOnly")data["row"+i+"_"+k]=v?"1":"";else data["row"+i+"_"+k]=v}if(d.id==="ekTP")data["row"+i+"_exampleImage"]=ref});
+  return data;
+ }
+ assert.equal((await edit("programs",programForm(0,crypto.randomUUID()+".png"))).status,400);
+ assert.equal((await edit("programs",programForm(0,"https://evil.test/a.png"))).status,400);
+ assert.equal((await edit("programs",programForm(0,ref))).status,303);
+ const state=await loadContent(env.DB),doc=state.draft.programs.find(p=>p.id===K3_UMUM).documents.find(d=>d.id==="ekTP");
+ assert.equal(doc.exampleImage,ref);assert.match(documentExample(doc,true),/example-preview\?ref=/);
+ assert.equal((await publicRequest(ref)).status,404);
+ assert.equal((await edit("publish-all",{revision:"1"})).status,303);
+ let served=await publicRequest(ref);assert.equal(served.status,200);assert.equal(served.headers.get("Content-Type"),"image/png");
+ assert.equal(served.headers.get("Cache-Control"),"private, no-store");
+ assert.deepEqual(Buffer.from(await served.arrayBuffer()),png);
+ const publicPage=async()=> (await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env)).text();
+ assert.ok((await publicPage()).includes(examplePublicUrl(ref)));
+ const second=await send();assert.equal(second.status,201);const ref2=(await second.json()).ref;
+ assert.equal((await edit("programs",programForm(2,ref2))).status,303);
+ assert.equal((await publicRequest(ref2)).status,404);assert.equal((await publicRequest(ref)).status,200);
+ assert.equal((await edit("publish-all",{revision:"3"})).status,303);
+ assert.equal((await publicRequest(ref)).status,404);assert.equal((await publicRequest(ref2)).status,200);
+ assert.equal((await edit("programs",programForm(4,"","publish"))).status,303);
+ assert.equal((await publicRequest(ref2)).status,404);assert.ok(!(await publicPage()).includes(examplePublicUrl(ref2)));
+ assert.equal(media.size,2); // retained privately; no participant storage touched
+ assert.equal(objects.size,0);db.close();
 });

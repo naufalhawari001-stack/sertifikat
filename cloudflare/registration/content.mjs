@@ -11,6 +11,7 @@ export function defaultContent(){
 }
 export const getProgram=(content,id)=>content.programs.find(p=>p.id===id&&p.active);
 export const groups=content=>Array.from(new Set(content.programs.filter(p=>p.active).map(p=>p.scheme))).map(name=>({name,courses:content.programs.filter(p=>p.active&&p.scheme===name).map(p=>p.id)}));
+export const exampleRef=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/.test(v);
 export const singleEmail=v=>typeof v==="string"&&v.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(v);
 const str=(v,max,label,empty=false)=>{if(typeof v!=="string"||v.length>max||(!empty&&!v.trim())||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v))throw Error("Periksa "+label+".");return v.trim()};
 const bool=v=>v===true;
@@ -34,7 +35,8 @@ export function validateContent(input){
    if(!["basic","evidence"].includes(d.group)||!["image","document"].includes(d.format))throw Error("Jenis dokumen tidak valid.");
    const exampleType=d.exampleType||"auto";if(!["auto","identity","photo","certificate","letter","cv","report","chart","document"].includes(exampleType))throw Error("Jenis contoh dokumen tidak valid.");
    const guidance=str(d.guidance||"",500,"petunjuk unggahan",true);
-   return {id,...(exampleType!=="auto"?{exampleType}:{}),...(guidance?{guidance}:{}),label:str(d.label,200,"nama dokumen"),group:d.group,format:id==="pasFoto"?"image":d.format,required:bool(d.required),companyOnly:bool(p.requiresCompanyChoice)&&bool(d.companyOnly)};
+   const exampleImage=d.exampleImage||"";if(exampleImage&&!exampleRef(exampleImage))throw Error("Referensi gambar contoh tidak valid.");
+   return {id,...(exampleImage?{exampleImage}:{}),...(exampleType!=="auto"?{exampleType}:{}),...(guidance?{guidance}:{}),label:str(d.label,200,"nama dokumen"),group:d.group,format:id==="pasFoto"?"image":d.format,required:bool(d.required),companyOnly:bool(p.requiresCompanyChoice)&&bool(d.companyOnly)};
   });
   return {id,name,scheme,active:bool(p.active),code:str(p.code||"",20,"kode",true),eligibility:p.eligibility.map(v=>str(v,450,"persyaratan")),warning:str(p.warning||"",500,"catatan",true),alternative:bool(p.alternative),requiresSubordinates:bool(p.requiresSubordinates),requiresCompanyChoice:bool(p.requiresCompanyChoice),documents};
  });

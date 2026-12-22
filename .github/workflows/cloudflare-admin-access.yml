@@ -157,6 +157,7 @@ jobs:
           crons = ["17 * * * *"]
           EOF
           npx --yes wrangler@4 d1 execute sertifikat-pendaftaran --remote --file migrations/0004_registration_editor.sql --config .wrangler.integrated.toml
+          npx --yes wrangler@4 d1 execute sertifikat-pendaftaran --remote --file migrations/0005_registration_examples.sql --config .wrangler.integrated.toml
           npx --yes wrangler@4 deploy --config .wrangler.integrated.toml --secrets-file "$RUNNER_TEMP/solusi-admin-access.json"
       - name: Confirm anonymous Access redirects and registration guard
         if: steps.access.outputs.ready == 'true'
