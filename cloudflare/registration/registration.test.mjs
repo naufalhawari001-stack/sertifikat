@@ -443,7 +443,7 @@ test("CMS draft and publishing drive public page, program status, documents and 
  let publicPage=await (await worker.fetch(new Request(origin+"/pendaftaran"),env)).text();assert.doesNotMatch(publicPage,/Pendaftaran edisi baru/);
  let state=await loadContent(env.DB);assert.equal(state.draft.page.title,"Pendaftaran edisi baru");assert.equal(state.published.page.title,page.title);
  const stale=await edit("page",{...page,revision:"0",operation:"publish"});assert.equal(stale.status,400);
- const program=await edit("programs",{revision:"1",operation:"save",programId:"new",name:"Pelatihan khusus",scheme:"Skema baru",active:"1",eligibility:"Siapkan berkas",rowCount:"2",row0_label:"Berkas wajib",row0_group:"basic",row0_format:"document",row0_required:"1",row1_label:"Berkas tambahan",row1_group:"basic",row1_format:"image"});assert.equal(program.status,303,await program.clone().text());
+ const program=await edit("programs",{revision:"1",operation:"save",programId:"new",name:"Pelatihan khusus",scheme:"Skema baru",active:"1",eligibility:"Siapkan berkas",rowCount:"2",row0_label:"Berkas wajib",row0_group:"basic",row0_format:"document",row0_exampleType:"identity",row0_guidance:"Foto seluruh kartu <contoh>",row0_required:"1",row1_label:"Berkas tambahan",row1_group:"basic",row1_format:"image"});assert.equal(program.status,303,await program.clone().text());
  const labels=defaultContent().labels;
  assert.equal((await edit("fields",{...labels,revision:"2",operation:"publish",rowCount:"1",row0_label:"Perusahaan",row0_type:"text",row0_required:"1"})).status,303);
  state=await loadContent(env.DB);const added=state.published.programs.find(p=>p.name==="Pelatihan khusus"),field=state.published.extra[0];assert.ok(added.id.startsWith("custom-"));
@@ -451,7 +451,7 @@ test("CMS draft and publishing drive public page, program status, documents and 
  let health=await (await worker.fetch(new Request(origin+"/health"),env)).json();assert.equal(health.programs[added.id],false);assert.equal(health.programs[POP],true);
  db.prepare("INSERT INTO registration_program_status(program,paused) VALUES(?,0)").run(added.id);
  const html=await (await worker.fetch(new Request(origin+"/pendaftaran?program="+added.id),env)).text();
- assert.match(html,/Pendaftaran edisi baru/);assert.match(html,/Berkas wajib/);assert.match(html,/Perusahaan/);assert.match(html,/Berkas tambahan/);
+ assert.match(html,/Pendaftaran edisi baru/);assert.match(html,/Berkas wajib/);assert.match(html,/Perusahaan/);assert.match(html,/Berkas tambahan/);assert.match(html,/Foto seluruh kartu &lt;contoh&gt;/);assert.equal(added.documents[0].exampleType,"identity");
  const payload=await (await worker.fetch(new Request(origin+"/registration-content"),env)).json();assert.ok(payload.programs.some(p=>p.name==="Pelatihan khusus"));assert.ok(!JSON.stringify(payload).includes("gmail.com"));
  const data=form(POP);for(const d of requirements(POP).docs)data.delete(d.id);data.delete("jumlahBawahan");data.set("program",added.id);data.set("contentRevision","3");
  data.set(added.documents[0].id,new File([new Uint8Array([37,80,68,70,45,0])],"synthetic.pdf",{type:"application/pdf"}));
@@ -461,4 +461,24 @@ test("CMS draft and publishing drive public page, program status, documents and 
  assert.equal(db.prepare("SELECT value FROM registration_extra_values WHERE registration_id=?").get(id).value,"Contoh perusahaan");assert.equal(objects.size,1);
  assert.equal((await worker.fetch(new Request(base+"/page"),env)).status,403);
  }finally{globalThis.fetch=old;db.close()}
+});
+
+test("secure form shares published site chrome and documents have fictional guidance",async()=>{
+ const {env,db}=envFixture();
+ const {defaultSite}=await import("../builder/model.mjs");
+ const {exampleType}=await import("./guide.mjs");
+ assert.equal(exampleType({id:"ekTP",label:"Scan KTP"}),"identity");
+ assert.equal(exampleType({id:"pasFoto",label:"Pas foto"}),"photo");
+ assert.equal(exampleType({id:"br03",label:"Laporan K3",group:"evidence"}),"report");
+ const site=defaultSite();
+ Object.assign(site,{brand:"Logo Publik",primary:"#123456",headerNote:"Info terbit",menu:[{label:"Menu terbit",href:"/kontak"}],footerText:"Footer terbit",footerLinks:[{label:"Tautan terbit",href:"/layanan"}],overrides:{identity:true,menu:true,footer:true}});
+ const draft={...site,headerNote:"RAHASIA DRAF"};
+ db.prepare("INSERT INTO cms_builder_items(key,kind,published_json,draft_json,updated_at) VALUES('site','site',?,?,1)").run(JSON.stringify(site),JSON.stringify(draft));
+ const result=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env);
+ assert.equal(result.status,200);
+ const csp=result.headers.get("Content-Security-Policy"),html=await result.text();
+ for(const value of ["site-header","site-footer","Logo Publik","Info terbit","Menu terbit","Footer terbit","Tautan terbit","Statistik Pengunjung","https://www.solusi-sertifikat.com/kontak","data-example-type=\"identity\"","CONTOH FIKTIF","Pratinjau berkas pilihan"])assert.ok(html.includes(value),value);
+ assert.ok(!html.includes("RAHASIA DRAF"));assert.ok(!html.includes("_ss/analytics"));assert.match(csp,/form-action 'self'/);assert.match(csp,/img-src 'self' data: blob: https:\/\/www.solusi-sertifikat.com/);
+ assert.equal(result.headers.get("Referrer-Policy"),"same-origin");
+ db.close();
 });
