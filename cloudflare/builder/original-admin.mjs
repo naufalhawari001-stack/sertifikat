@@ -17,7 +17,9 @@ const CSS=`
 `;
 async function asset(env,name,type){
  if(name!=="index.json"&&!/^[a-f0-9]{20}\.(?:json|html)$/.test(name))throw Error("Katalog tidak valid.");
- const request=new Request(WEB+"/_ss/original/"+name,{method:"GET",redirect:"error"});
+ // Workers supports manual redirects without an extra compatibility flag.
+ // Reject all non-2xx responses below, including redirect responses.
+ const request=new Request(WEB+"/_ss/original/"+name,{method:"GET",redirect:"manual"});
  let r=env.SITE?await env.SITE.fetch(request):await fetch(request);
  if(!r.ok)throw Error("Katalog website asli belum tersedia. Tunggu proses deployment lalu muat ulang.");
  const body=await r.text();if(body.length>2400000)throw Error("Katalog terlalu besar.");

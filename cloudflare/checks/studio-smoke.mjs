@@ -25,7 +25,7 @@ const originalFields=[
  {id:"bbbbbbbbbbbbbbbbbbbbbbbb",scope:"main",path:["section:0","img:0"],tag:"img",kind:"image",index:0,source:"/logo-ss-long.png",group:"Keunggulan"},
  {id:"cccccccccccccccccccccccc",scope:"main",path:["section:0","span:0"],tag:"span",kind:"counter",index:0,source:"30",group:"Keunggulan"}
 ];
-env.SITE={async fetch(request){const path=new URL(request.url).pathname;if(path.endsWith("/index.json"))return Response.json({entries:[originalEntry],images:["/logo-ss-long.png","/solusi.jpeg"]});if(path.endsWith(originalEntry.id+".json"))return Response.json({entry:originalEntry,fields:originalFields});if(path.endsWith(originalEntry.id+".html"))return new Response('<!doctype html><html><body><main><section><h2>Judul asli fixture</h2><img src="/logo-ss-long.png"><span data-original-count="30">0</span></section></main></body></html>');return new Response(null,{status:404})}};
+env.SITE={async fetch(request){assert.equal(request.redirect,"manual","Cloudflare service binding requires a supported non-following redirect mode");const path=new URL(request.url).pathname;if(path.endsWith("/index.json"))return Response.json({entries:[originalEntry],images:["/logo-ss-long.png","/solusi.jpeg"]});if(path.endsWith(originalEntry.id+".json"))return Response.json({entry:originalEntry,fields:originalFields});if(path.endsWith(originalEntry.id+".html"))return new Response('<!doctype html><html><body><main><section><h2>Judul asli fixture</h2><img src="/logo-ss-long.png"><span data-original-count="30">0</span></section></main></body></html>');return new Response(null,{status:404})}};
 let origin,registrationEnv;
 const server=createServer(async(req,res)=>{
  try{
