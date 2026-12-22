@@ -45,8 +45,6 @@ export default function RegistrationForm({ initialCourse }: { initialCourse: str
     window.addEventListener("focus", refresh);
     return () => { controller?.abort(); window.removeEventListener("focus", refresh); };
   }, [course]);
-  return () => controller.abort();
-  }, []);
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-3 pt-6 sm:px-5 md:pt-8">
       <section className={panel}>
