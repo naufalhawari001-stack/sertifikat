@@ -19,6 +19,8 @@ test("dashboard shows functional grouped CMS links, escaped recent items, and of
   const url=new URL("https://cms.test/admin/cms"),user={role:"super_admin",permissions:rolePermissions("super_admin")};
   const res=await cmsAdmin(new Request(url),{...f.env,CMS_CURRENT_USER:user},"test@example.test",url),html=await res.text();
   assert.equal(res.status,200);assert.match(html,/Kelola konten/);assert.match(html,/Website &amp; desain/);assert.match(html,/Status sistem/);assert.match(html,/Private page &lt;script&gt;/);assert.match(html,/Article sample/);assert.match(html,/href="\/cdn-cgi\/access\/logout"/);assert.match(html,/data-shell-toggle/);assert.match(html,/href="\/admin\/cms\/articles\/new"/);assert.match(html,/href="\/admin\/cms\/builder#page-create"/);
+  assert.match(html,/class="ss-mark ss-brand-logo" src="https:\/\/www\.solusi-sertifikat\.com\/logo-ss\.png"/);
+  assert.match(res.headers.get("content-security-policy"),/img-src 'self' https:\/\/www\.solusi-sertifikat\.com/);
   assert.match(res.headers.get("content-security-policy"),/script-src 'nonce-/);assert.equal(res.headers.get("cache-control"),"private, no-store");
  }finally{f.db.close()}
 });

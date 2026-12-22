@@ -32,3 +32,82 @@ export const relevantEvidence = [
   { id: "br07", label: "BR-07 — Laporan analisa keselamatan kerja" },
   { id: "br08", label: "BR-08 — Laporan peraturan perundang-undangan terkait perlindungan lingkungan" },
 ];
+
+// Persyaratan program dari dokumen pendaftaran resmi yang diberikan pengelola.
+type ProgramRequirements = {
+  code: "POP" | "POM" | "POU";
+  eligibility: readonly string[];
+  alternativeEligibility?: boolean;
+  documents: readonly string[];
+  evidence: readonly string[];
+  warning?: string;
+};
+const identityDocuments = [
+  "Fotokopi E-KTP/SIM/paspor",
+  "Pas foto berwarna terbaru ukuran 3 × 4, latar belakang merah",
+  "Curriculum Vitae (CV)",
+  "Surat keterangan kerja (saat ini di perusahaan tambang)",
+  "Surat pengalaman kerja dari perusahaan tambang (paklaring)",
+];
+const supervisorDocument = "SK jabatan yang menjelaskan peserta mempunyai bawahan dan menyebutkan jumlahnya (wajib)";
+const roleDocuments = ["Job description", "Struktur organisasi"];
+
+export const programRequirements: Record<string, ProgramRequirements> = {
+  "Pengawas Operasional Pertama (POP)": {
+    code: "POP",
+    alternativeEligibility: true,
+    eligibility: [
+      "Ijazah SLTA/SMA sederajat dengan pengalaman minimal 10 (sepuluh) tahun di pertambangan mineral dan/atau batubara.",
+      "Ijazah SLTA/SMA sederajat dengan pengalaman minimal 10 (sepuluh) tahun di luar pertambangan mineral dan/atau untuk area kerja tertentu (bagian dari perusahaan/vendor yang bekerja sama dengan perusahaan pertambangan).",
+      "Ijazah Sarjana Muda/D3 dengan pengalaman di pertambangan mineral dan/atau batubara minimal 3 (tiga) tahun.",
+      "Ijazah S1/S2/S3 dengan pengalaman di pertambangan mineral dan/atau batubara minimal 1 (satu) tahun.",
+    ],
+    documents: [...identityDocuments, supervisorDocument, ...roleDocuments],
+    evidence: relevantEvidence.map(d => d.label.replace(/^BR-\d+ — /, "")),
+    warning: "Jika bekerja di bidang smelter/industri, permohonan uji tidak dapat dilanjutkan.",
+  },
+  "Pengawas Operasional Madya (POM)": {
+    code: "POM",
+    eligibility: [
+      "Pendidikan SLTA/D3/S1/S2/S3 semua jurusan.",
+      "Pengalaman minimal 1 (satu) tahun sebagai Pengawas Operasional Pertama.",
+      "Memiliki Sertifikat Kompetensi Pengawas Operasional Pertama (POP) yang masih aktif.",
+    ],
+    documents: [...identityDocuments, supervisorDocument, ...roleDocuments],
+    evidence: [
+      "Laporan kerja pengawasan POP",
+      "Laporan pengelolaan keselamatan pertambangan",
+      "Laporan program pengelolaan lingkungan tambang",
+      "Laporan kegiatan tanggap darurat",
+      "Laporan kerja konservasi pertambangan mineral dan batu bara",
+      "Laporan penerapan kaidah teknis pertambangan mineral dan batu bara",
+      "Laporan pengawasan kegiatan usaha jasa pertambangan mineral dan batu bara",
+      "Laporan pengawasan standarisasi pertambangan mineral dan batu bara",
+    ],
+  },
+  "Pengawas Operasional Utama (POU)": {
+    code: "POU",
+    eligibility: [
+      "Memiliki sertifikat kompetensi Pengawas Operasional Madya dan pengalaman minimal 1 (satu) tahun sebagai Pengawas Operasional Madya.",
+      "Memiliki Sertifikat Kompetensi Pengawas Operasional Madya (POM) yang masih aktif.",
+    ],
+    documents: [...identityDocuments, ...roleDocuments],
+    evidence: [
+      "Laporan kerja pengawasan POM",
+      "Laporan pengawasan pengelolaan usaha pertambangan",
+      "Laporan hasil pengawasan keselamatan pertambangan",
+      "Laporan kewajiban lindungan lingkungan pertambangan",
+      "Laporan kerja konservasi pertambangan mineral dan batubara",
+      "Laporan penerapan kaidah teknis pertambangan mineral dan batu bara",
+      "Laporan perencanaan penggunaan usaha jasa pertambangan",
+      "Laporan perencanaan standarisasi pertambangan mineral dan batubara",
+    ],
+  },
+};
+
+// Hindari properti prototipe untuk program yang berasal dari query string.
+export function getProgramRequirements(course: string): ProgramRequirements | undefined {
+  return Object.prototype.hasOwnProperty.call(programRequirements, course) ? programRequirements[course] : undefined;
+}
+
+export const portfolioCode = (index: number) => "BR-" + String(index + 1).padStart(2, "0");
