@@ -595,3 +595,40 @@ test("registration media picker reuses published CMS and example media across pr
  assert.equal((await retrieve(exampleRef)).status,200);assert.equal((await retrieve(oldRef)).status,404);
  assert.equal(media.size,5);assert.equal(objects.size,0);db.close();
 });
+
+test("default document examples inherit across programs, override per program, and remain private until published",async()=>{
+ const {env,db}=envFixture(),media=new Map(),png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
+ env.CMS_MEDIA={async put(key,bytes){media.set(key,bytes);return {size:bytes.length}},async get(key){const bytes=media.get(key);return bytes?{body:bytes,size:bytes.length}:null},async head(key){const bytes=media.get(key);return bytes?{size:bytes.length}:null}};
+ const {exampleAdmin,examplePublicUrl}=await import("./example-media.mjs"),{registrationEditor}=await import("./editor.mjs"),{defaultContent,loadContent,effectiveExample,exampleKinds,validateContent}=await import("./content.mjs"),{rolePermissions}=await import("../cms/rbac.mjs"),{documentExample}=await import("./guide.mjs");
+ const user={role:"administrator",permissions:rolePermissions("administrator"),email:"client@example.test"};
+ const uploadUrl=new URL(origin+"/admin/registration-editor/example-upload");
+ async function upload(){const r=await exampleAdmin(new Request(uploadUrl,{method:"POST",headers:{Origin:origin,"Content-Type":"image/png","X-Example-Public":"yes"},body:png}),env,uploadUrl,user);assert.equal(r.status,201);return (await r.json()).ref}
+ const ref=await upload(),override=await upload(),retrieve=r=>worker.fetch(new Request(origin+examplePublicUrl(r)),env);
+ const edit=async(tab,data,preview=(c)=>new Response(JSON.stringify(c)))=>{const url=new URL(origin+"/admin/registration-editor/"+tab);return registrationEditor(new Request(url,{method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)}),env,url,user,preview)};
+ const defaultForm=(revision,value,operation)=>({revision:String(revision),operation,...Object.fromEntries(exampleKinds.map((type,i)=>["row"+i+"_exampleImage",type==="identity"?value:""]))});
+ const wrong=defaultContent();wrong.exampleDefaults={unknown:ref};assert.throws(()=>validateContent(wrong));
+ assert.equal((await edit("examples",defaultForm(0,crypto.randomUUID()+".png","save"))).status,400);
+ const getUrl=new URL(origin+"/admin/registration-editor/examples");
+ const view=await registrationEditor(new Request(getUrl),env,getUrl,user,()=>new Response("preview"));const markup=await view.text();assert.match(markup,/Gambar contoh default per jenis dokumen/);assert.match(markup,/name="row0_exampleImage"/);assert.match(markup,/name="row7_exampleImage"/);
+ assert.equal((await edit("examples",defaultForm(0,ref,"save"))).status,303);
+ let state=await loadContent(env.DB);
+ assert.equal(state.draft.exampleDefaults.identity,ref);assert.deepEqual(state.published.exampleDefaults,{});
+ assert.equal((await retrieve(ref)).status,404);
+ const pre=await edit("examples",defaultForm(1,ref,"preview"));assert.equal(pre.status,200);assert.equal((await pre.json()).exampleDefaults.identity,ref);
+ assert.equal((await edit("publish-all",{revision:"1"})).status,303);
+ state=await loadContent(env.DB);assert.equal(state.published.exampleDefaults.identity,ref);assert.equal((await retrieve(ref)).status,200);
+ const ktp=state.published.programs.find(p=>p.id===K3_UMUM).documents.find(d=>d.id==="ekTP");
+ assert.equal(effectiveExample(ktp,state.published.exampleDefaults),ref);
+ assert.equal(effectiveExample({...ktp,exampleImage:override},state.published.exampleDefaults),override);
+ assert.match(documentExample(ktp,false,state.published.exampleDefaults),new RegExp(ref));
+ assert.ok(documentExample({...ktp,exampleImage:override},false,state.published.exampleDefaults).includes(override));
+ for(const program of state.published.programs.filter(p=>p.documents.some(d=>d.id==="ekTP"))){
+  const r=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(program.id)),env);
+  assert.ok((await r.text()).includes(examplePublicUrl(ref)));
+ }
+ assert.equal((await edit("examples",defaultForm(2,"","publish"))).status,303);
+ assert.equal((await retrieve(ref)).status,404);
+ assert.equal((await retrieve(override)).status,404);
+ assert.equal(media.size,2);
+ db.close();
+});

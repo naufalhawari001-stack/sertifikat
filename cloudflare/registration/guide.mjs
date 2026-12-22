@@ -1,4 +1,4 @@
-import {exampleRef} from "./content.mjs";
+import {exampleRef,documentExampleType,effectiveExample} from "./content.mjs";
 import {examplePreviewUrl,examplePublicUrl} from "./example-media.mjs";
 import {esc} from "./validation.mjs";
 
@@ -14,19 +14,7 @@ const guides={
  chart:["Struktur organisasi","Gunakan bagan utuh dengan nama jabatan dan hubungan pelaporan terbaca jelas. Jangan potong cabang bagan yang relevan."],
  document:["Dokumen","Pindai seluruh dokumen yang diminta dengan jelas. Pastikan halaman, tulisan dan pengesahan yang diperlukan terbaca."]
 };
-export function exampleType(d){
- if(d.exampleType&&d.exampleType!=="auto"&&Object.hasOwn(guides,d.exampleType))return d.exampleType;
- const name=d.id+" "+d.label;
- if(/\b(?:e-?ktp|ktp|kartu identitas|paspor|sim)\b/i.test(name))return "identity";
- if(/pas\s*foto|pasFoto/i.test(name))return "photo";
- if(/ijazah|sertifikat|\bskl\b/i.test(name))return "certificate";
- if(/struktur\s*organisasi|strukturOrganisasi/i.test(name))return "chart";
- if(/\bcv\b|curriculum|riwayat hidup/i.test(name))return "cv";
- if(/surat|paklaring|skJabatan|\bsk\b/i.test(name))return "letter";
- if(d.group==="evidence"||/laporan|job description/i.test(name))return "report";
- if(d.format==="image")return "photo";
- return "document";
-}
+export const exampleType=documentExampleType;
 const lines='<i></i><i></i><i></i>';
 const portrait='<span class="sample-face"><i></i><b></b></span>';
 function illustration(type,small=false){
@@ -42,9 +30,9 @@ function illustration(type,small=false){
  else content='<span class="sample-doc-title">DOKUMEN CONTOH</span>'+lines+lines+'<span class="sample-sign"></span>';
  return start+content+'<span class="sample-watermark">CONTOH FIKTIF</span></span>';
 }
-export function documentExample(d,preview=false){
+export function documentExample(d,preview=false,defaults={}){
  const type=exampleType(d),[title,guide]=guides[type];
- const custom=exampleRef(d.exampleImage),src=custom?(preview?examplePreviewUrl(d.exampleImage):examplePublicUrl(d.exampleImage)):"";
+ const ref=effectiveExample(d,defaults),custom=exampleRef(ref),src=custom?(preview?examplePreviewUrl(ref):examplePublicUrl(ref)):"";
  const image=small=>custom?'<img class="custom-example'+(small?' custom-example-mini':'')+'" src="'+esc(src)+'" alt="'+(small?'':'Gambar contoh '+esc(d.label))+'" loading="lazy" decoding="async"><span class="custom-example-fallback" hidden>'+illustration(type,small)+'</span>':illustration(type,small);
  return '<details class="upload-example" data-example-type="'+type+'"><summary>'+image(true)+'<span><strong>Contoh unggahan</strong><small>'+esc(title)+' · lihat panduan</small></span></summary><div class="sample-expanded">'+image(false)+'<p>'+esc(d.guidance||guide)+'</p><small>'+(custom?'Gambar untuk panduan, bukan dokumen yang harus Anda unggah.':'Ilustrasi fiktif, bukan dokumen asli.')+' Gunakan dokumen milik Anda yang sesuai persyaratan.</small></div></details>';
 }

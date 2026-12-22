@@ -22,7 +22,7 @@ const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{cons
 const originalEntry={id:"11111111111111111111",key:"/",route:"/",title:"Beranda asli fixture",count:3};
 const originalFields=[
  {id:"aaaaaaaaaaaaaaaaaaaaaaaa",scope:"main",path:["section:0","h2:0"],tag:"h2",kind:"text",index:0,source:"Judul asli fixture",group:"Keunggulan"},
- {id:"bbbbbbbbbbbbbbbbbbbbbbbb",scope:"main",path:["section:0","img:0"],tag:"img",kind:"image",index:0,source:"/logo-ss-long.png",group:"Keunggulan"},
+ {id:"bbbbbbbbbbbbbbbbbbbbbbbb",scope:"main",path:["section:0","img:0"],tag:"img",kind:"image",index:0,source:"https://www.solusi-sertifikat.com/logo-ss-long.png",group:"Keunggulan"},
  {id:"cccccccccccccccccccccccc",scope:"main",path:["section:0","span:0"],tag:"span",kind:"counter",index:0,source:"30",group:"Keunggulan"}
 ];
 env.SITE={async fetch(request){assert.equal(request.redirect,"manual","Cloudflare service binding requires a supported non-following redirect mode");const path=new URL(request.url).pathname;if(path.endsWith("/index.json"))return Response.json({entries:[originalEntry],images:["/logo-ss-long.png","/solusi.jpeg"]});if(path.endsWith(originalEntry.id+".json"))return Response.json({entry:originalEntry,fields:originalFields});if(path.endsWith(originalEntry.id+".html"))return new Response('<!doctype html><html><body><main><section><h2>Judul asli fixture</h2><img src="/logo-ss-long.png"><span data-original-count="30">0</span></section></main></body></html>');return new Response(null,{status:404})}};
@@ -709,7 +709,7 @@ try{
  await publicKtp.locator(".sample-expanded .custom-example").evaluate(img=>img.decode());
  assert.equal(await publicKtp.locator(".sample-expanded .custom-example").getAttribute("src"),"/registration-example/"+imageRef);
  await page.goto(editorUrl);
- await editKtp.getByRole("button",{name:"Gunakan ilustrasi bawaan"}).click();
+ await editKtp.getByRole("button",{name:"Gunakan contoh default / ilustrasi bawaan"}).click();
  await page.getByRole("button",{name:"Simpan & publikasikan semua draf"}).click();
  await page.waitForURL(editorUrl);
  assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
@@ -766,6 +766,26 @@ try{
  assert.equal((await page.request.get(origin+"/registration-example/"+archiveRef)).status(),200);
  assert.equal(objects.size,archiveCount);
  console.log("Pustaka Media: search, reuse example, verified migration archive and published CMS asset across programs without duplicate storage, and fallback upon privatization passed.");
+ // Global document examples use the same picker and remain draft-only.
+ await page.goto(origin+"/admin/registration-editor/examples");
+ const defaultKtp=page.locator(".reg-edit .item").filter({has:page.getByRole("heading",{name:"KTP / identitas",exact:true})});
+ await selectImage(defaultKtp,imageRef);
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
+ await page.getByRole("button",{name:"Simpan draf",exact:true}).click();
+ await page.waitForURL(origin+"/admin/registration-editor/examples");
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf",exact:true}).click();
+ await page.waitForURL(origin+"/admin/registration-editor/examples");
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),200);
+ const defaults=JSON.parse(db.prepare("SELECT published_json FROM registration_content").get().published_json);
+ assert.equal(defaults.exampleDefaults.identity,imageRef);
+ assert.equal(defaults.programs.find(p=>p.id==="Ahli K3 Umum").documents.find(d=>d.id==="ekTP").exampleImage,archiveRef);
+ await defaultKtp.getByRole("button",{name:"Gunakan ilustrasi bawaan",exact:true}).click();
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf",exact:true}).click();
+ await page.waitForURL(origin+"/admin/registration-editor/examples");
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
+ console.log("Default document example editor: reusing media, private draft, cross-program default, program override and reset passed.");
+
 
  // Original website editor: actual static layout, typed changes and draf/publish isolation.
  await page.goto(origin+"/admin/cms/builder/original?key=site");
@@ -775,6 +795,10 @@ try{
  await page.locator('#original-text').fill("Judul konten CMS fixture");
  await originalFrame.getByRole("heading",{name:"Judul konten CMS fixture",exact:true}).waitFor();
  await page.locator('[data-original-field="bbbbbbbbbbbbbbbbbbbbbbbb"]').click();
+ assert.equal(await page.locator('#original-image').inputValue(),"/logo-ss-long.png");
+ assert.match(await page.locator('#original-field-box .vm-thumb img').getAttribute('src'),/logo-ss-long\.png$/);
+ await page.locator('#original-image').selectOption("/logo-ss-long.png");
+ assert.equal(Object.hasOwn(JSON.parse(await page.locator('input[name=changes]').inputValue()),"bbbbbbbbbbbbbbbbbbbbbbbb"),false);
  await page.locator('#original-image').selectOption("/solusi.jpeg");
  await originalFrame.locator('img[src="https://www.solusi-sertifikat.com/solusi.jpeg"]').waitFor({state:"attached"});
  await page.locator('[data-original-field="cccccccccccccccccccccccc"]').click();
