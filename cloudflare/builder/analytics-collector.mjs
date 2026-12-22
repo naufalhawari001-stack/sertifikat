@@ -78,28 +78,53 @@ export async function recordVisit(db,request,assets=null,clock=new Date()){
  await db.batch(batch);
  return true;
 }
+// A separate heartbeat does not increment pageviews. The global daily budget and
+// ring slots bound writes/storage, even if a client misbehaves.
+export async function recordLive(db,request,clock=new Date()){
+ if(!shouldCount(request)||request.headers.get("DNT")==="1"||request.headers.get("Sec-GPC")==="1")return false;
+ const body=await smallJSON(request);
+ if(!body||typeof body!=="object"||Object.keys(body).length!==1||typeof body.visitor!=="string"||!(/^[a-f0-9]{32}$/).test(body.visitor))return false;
+ const day=clock.toISOString().slice(0,10),minute=Math.floor(clock.getTime()/60000),slot=minute%30;
+ const {bucket,rank}=await visitorRegister(body.visitor);
+ await db.batch([
+  db.prepare("INSERT INTO cms_analytics_live_budget(singleton,day,events) SELECT 1,?,1 WHERE EXISTS(SELECT 1 FROM cms_builder_settings WHERE singleton=1 AND analytics_enabled=1) ON CONFLICT(singleton) DO UPDATE SET day=excluded.day,events=CASE WHEN day=excluded.day THEN events+1 ELSE 1 END WHERE day<excluded.day OR (day=excluded.day AND events<4000)").bind(day),
+  db.prepare("INSERT INTO cms_analytics_live(slot,bucket,minute,rank) SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(slot,bucket) DO UPDATE SET minute=excluded.minute,rank=CASE WHEN minute=excluded.minute THEN MAX(rank,excluded.rank) ELSE excluded.rank END WHERE excluded.minute>=minute").bind(slot,bucket,minute,rank)
+ ]);
+ return true;
+}
 // This function is serialized into the public first-party script. No dependencies outside its parameters.
 function browserTracking(classifySource){
  if(location.hostname!=="www.solusi-sertifikat.com"||navigator.globalPrivacyControl===true||navigator.doNotTrack==="1")return;
  const prefKey="ss-analytics-pref-v1",idKey="ss-analytics-id-v1",ttl=90*86400000;
  let pref="";try{pref=localStorage.getItem(prefKey)||""}catch{}
- let panel,settings,last="";
+ let panel,settings,last="",lastActivity=Date.now(),lastSent=0;
+ const liveKey="ss-analytics-live-tick-v1";
  function token(){
   if(pref!=="allow")return null;
   try{let saved=JSON.parse(localStorage.getItem(idKey)||"null");if(!saved||!(/^[a-f0-9]{32}$/).test(saved.id)||saved.expires<Date.now()){saved={id:Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join(""),expires:Date.now()+ttl};localStorage.setItem(idKey,JSON.stringify(saved))}return saved.id}catch{return null}
  }
  function choose(value){
-  pref=value;try{localStorage.setItem(prefKey,value);if(value!=="allow")localStorage.removeItem(idKey)}catch{}
+  pref=value;try{localStorage.setItem(prefKey,value);if(value!=="allow"){localStorage.removeItem(idKey);localStorage.removeItem(liveKey)}}catch{}
   panel.hidden=true;settings.hidden=false;settings.focus();
+  if(pref==="allow"){lastActivity=Date.now();heartbeat()}
  }
  function mount(){
   const style=document.createElement("style");style.textContent="#ss-stat-choices,#ss-stat-settings{font:14px/1.5 system-ui,sans-serif;position:fixed;z-index:9000;color:#172943}#ss-stat-choices[hidden],#ss-stat-settings[hidden]{display:none!important}#ss-stat-choices{left:16px;bottom:16px;width:min(360px,calc(100vw - 32px));box-sizing:border-box;border:1px solid #dbe3ed;border-radius:14px;padding:16px;background:#fff;box-shadow:0 6px 30px #17294325}#ss-stat-choices p{margin:6px 0 12px;color:#52647a;font-size:13px}#ss-stat-choices button,#ss-stat-settings{border:1px solid #d8e2ee;background:white;border-radius:8px;padding:8px 10px;font:600 12px system-ui;cursor:pointer}#ss-stat-choices button{margin:3px 4px 3px 0;color:#263e5b}#ss-stat-choices button:first-of-type{background:#2463ce;color:white;border-color:#2463ce}#ss-stat-settings{left:10px;bottom:10px;color:#52647a;background:#fff;box-shadow:0 2px 8px #17294315}";
   document.head.append(style);
-  panel=document.createElement("aside");panel.id="ss-stat-choices";panel.setAttribute("aria-label","Preferensi statistik");panel.innerHTML='<strong>Statistik & privasi</strong><p>Kami mengukur tayangan, halaman, sumber, perangkat dan lokasi perkiraan. ID browser acak opsional membantu memperkirakan pengunjung unik; berlaku 90 hari. IP dan ID mentah tidak disimpan.</p><button type="button">Izinkan ID anonim</button><button type="button">Tanpa ID</button><button type="button">Tolak semua</button>';
+  panel=document.createElement("aside");panel.id="ss-stat-choices";panel.setAttribute("aria-label","Preferensi statistik");panel.innerHTML='<strong>Statistik & privasi</strong><p>Kami mengukur tayangan, halaman, sumber, perangkat dan lokasi perkiraan. ID browser acak opsional membantu memperkirakan pengunjung unik dan aktivitas realtime; berlaku 90 hari. IP dan ID mentah tidak disimpan.</p><button type="button">Izinkan ID anonim</button><button type="button">Tanpa ID</button><button type="button">Tolak semua</button>';
   ["allow","aggregate","off"].forEach((v,i)=>panel.querySelectorAll("button")[i].addEventListener("click",()=>choose(v)));
   settings=document.createElement("button");settings.id="ss-stat-settings";settings.type="button";settings.textContent="Pengaturan statistik";settings.addEventListener("click",()=>{panel.hidden=false;settings.hidden=true;panel.querySelector("button").focus()});
   panel.hidden=!!pref;settings.hidden=!pref;document.body.append(panel,settings);
  }
+ function heartbeat(){
+  if(pref!=="allow"||document.visibilityState==="hidden"||Date.now()-lastActivity>300000)return;
+  const now=Date.now();if(now-lastSent<120000)return;let previous=lastSent;try{previous=Math.max(previous,Number(localStorage.getItem(liveKey)||0))}catch{}
+  if(now-previous<120000){lastSent=previous;return;}
+  const visitor=token();if(!visitor)return;
+  lastSent=now;try{localStorage.setItem(liveKey,String(now))}catch{}
+  fetch("/_ss/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({visitor}),credentials:"omit",keepalive:true,cache:"no-store"}).catch(()=>{});
+ }
+ function activity(){lastActivity=Date.now();heartbeat()}
  function visit(){
   if(document.visibilityState==="hidden"||pref==="off")return;
   const path=location.pathname;if(last===path)return;const internal=!!last;last=path;
@@ -108,7 +133,11 @@ function browserTracking(classifySource){
   fetch("/_ss/visit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),credentials:"omit",keepalive:true,cache:"no-store"}).catch(()=>{});
  }
  mount();
+ // A preference change in another tab takes effect here, too.
+ addEventListener("storage",e=>{if(e.key===prefKey){pref=e.newValue||"";panel.hidden=!!pref;settings.hidden=!pref;if(pref==="allow")activity()}});
+ for(const event of ["pointerdown","keydown","scroll","touchstart"])addEventListener(event,activity,{passive:true});
+ setInterval(heartbeat,120000);
  for(const method of ["pushState","replaceState"]){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);queueMicrotask(visit);return result}}
- addEventListener("popstate",visit);document.addEventListener("visibilitychange",visit);visit();
+ addEventListener("popstate",()=>{visit();activity()});document.addEventListener("visibilitychange",()=>{visit();if(document.visibilityState==="visible")activity()});visit();heartbeat();
 }
 export const VISIT_SCRIPT="("+browserTracking.toString()+")("+classifySource.toString()+");";

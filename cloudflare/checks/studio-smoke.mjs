@@ -22,7 +22,8 @@ const server=createServer(async(req,res)=>{
   const parts=[];for await(const b of req)parts.push(b);
   const url=new URL(req.url,origin);
   const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==="POST"?{body:Buffer.concat(parts)}:{})});
-  const out=url.pathname.startsWith("/admin")?await cmsAdmin(request,env,"test@example.test",url):await builderPublic.fetch(request,env);
+  const scoped=url.pathname==="/admin/cms"?{...env,CMS_CURRENT_USER:{role:"super_admin",email:"test@example.test"}}:env;
+  const out=url.pathname.startsWith("/admin")?await cmsAdmin(request,scoped,"test@example.test",url):await builderPublic.fetch(request,env);
   const headers=Object.fromEntries(out.headers);
   // The registration Worker applies this before returning CMS HTML.
   if(headers["content-type"]?.includes("text/html"))headers["referrer-policy"]="same-origin";
@@ -39,7 +40,27 @@ try{
  page.setDefaultNavigationTimeout(30000);
  page.on("dialog",dialog=>console.log("Browser dialog:",dialog.type()));
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
- await page.goto(origin+"/admin/cms/builder");
+ await page.goto(origin+"/admin/cms");
+ assert.ok(await page.getByRole("heading",{name:"Dashboard",exact:true}).isVisible());
+ assert.ok(await page.getByRole("heading",{name:"Kelola konten",exact:true}).isVisible());
+ assert.ok(await page.getByRole("heading",{name:"Status sistem",exact:true}).isVisible());
+ assert.ok(await page.getByRole("link",{name:"Buat halaman baru",exact:true}).isVisible());
+ assert.equal(await page.getByRole("link",{name:"Keluar",exact:true}).getAttribute("href"),"/cdn-cgi/access/logout");
+ await page.getByRole("button",{name:"Sembunyikan menu"}).click();
+ assert.equal(await page.locator("body").evaluate(e=>e.classList.contains("ss-nav-collapsed")),true);
+ await page.getByRole("button",{name:"Tampilkan menu"}).click();
+ await page.setViewportSize({width:390,height:844});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Dashboard mobile overflow");
+ assert.ok(await page.getByRole("link",{name:"Keluar",exact:true}).isVisible());
+ await page.getByRole("button",{name:"Sembunyikan menu"}).click();assert.equal(await page.locator("#ss-navigation").isVisible(),false);
+ await page.getByRole("button",{name:"Tampilkan menu"}).click();assert.equal(await page.locator("#ss-navigation").isVisible(),true);
+ await page.route(origin+"/cdn-cgi/access/logout",route=>route.fulfill({status:200,contentType:"text/html",body:"<h1>Sesi keluar (fixture)</h1>"}));
+ await page.getByRole("link",{name:"Keluar",exact:true}).click();await page.getByRole("heading",{name:"Sesi keluar (fixture)"}).waitFor();
+ await page.unroute(origin+"/cdn-cgi/access/logout");
+ await page.setViewportSize({width:1600,height:1000});
+ await page.goto(origin+"/admin/cms");
+ await page.locator(".dash-tile-main").filter({hasText:"Halaman website"}).click();
+
  await page.locator("input[name=title]").fill("visual test");
  assert.equal(await page.locator("input[name=slug]").inputValue(),"visual-test");
  await page.getByRole("button",{name:"Buat halaman"}).click();

@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
-import {recordVisit,canonicalPath,classifySource,deviceType,geography,visitorRegister,estimateUnique,VISIT_SCRIPT} from "./analytics-collector.mjs";
+import {recordVisit,recordLive,canonicalPath,classifySource,deviceType,geography,visitorRegister,estimateUnique,VISIT_SCRIPT} from "./analytics-collector.mjs";
+import {realtimeReport} from "./analytics-realtime.mjs";
 import {analyticsDetails,detailCSV} from "./analytics-details.mjs";
 import site from "../site/production.mjs";
 const migration=readFileSync(new URL("../cms/migrations/0005_analytics_details.sql",import.meta.url),"utf8");
 function fixture(){
  const sql=new DatabaseSync(":memory:");sql.exec("CREATE TABLE cms_pageviews_daily(day TEXT PRIMARY KEY,views INTEGER NOT NULL CHECK(views BETWEEN 0 AND 20000)); CREATE TABLE cms_builder_settings(singleton INTEGER PRIMARY KEY,analytics_enabled INTEGER); INSERT INTO cms_builder_settings VALUES(1,1); CREATE TABLE cms_builder_items(key TEXT PRIMARY KEY,kind TEXT,published_json TEXT); INSERT INTO cms_builder_items VALUES ('page:valid','page','{}'),('page:draft','page',NULL);");
- sql.exec(migration);sql.exec(migration);
+ sql.exec(migration);sql.exec(migration);const live=readFileSync(new URL("../cms/migrations/0006_analytics_realtime.sql",import.meta.url),"utf8");sql.exec(live);sql.exec(live);
  const p=(q,a=[])=>({q,a,bind(...b){return p(q,b)},async first(){return sql.prepare(q).get(...a)},async all(){return {results:sql.prepare(q).all(...a)}},async run(){return sql.prepare(q).run(...a)}});
  return {sql,prepare:p,async batch(items){sql.exec("BEGIN");try{for(const i of items)await i.run();sql.exec("COMMIT")}catch(e){sql.exec("ROLLBACK");throw e}}};
 }
@@ -61,4 +62,31 @@ test("HLL estimates distinct browsers with repeat IDs, not daily sum",async()=>{
 test("stage never counts visits and browser script parses",async()=>{
  const u="https://solusi-sertifikat-site.naufalhawari001.workers.dev";const r=await site.fetch(new Request(u+"/_ss/visit",{method:"POST",headers:{Origin:u,"User-Agent":"Mozilla"}}),{});assert.equal(r.status,204);
  assert.doesNotThrow(()=>new Function(VISIT_SCRIPT));
+});
+
+test("realtime: repeated browsers deduplicate in 5 minute window, expire, and never increment historic pageviews",async()=>{
+ const db=fixture(),at=offset=>new Date(day.getTime()+offset*60000),second="fedcba9876543210fedcba9876543210";
+ try{
+  await recordLive(db,req({visitor:id}),at(0));await recordLive(db,req({visitor:id}),at(2));await recordLive(db,req({visitor:second}),at(3));
+  const live=await realtimeReport(db,true,at(4));assert.equal(live.active,2);assert.equal(live.minutes.length,30);assert.equal(live.minutes.at(-3).visitors,1);
+  assert.equal((await realtimeReport(db,true,at(7))).active,1);assert.equal((await realtimeReport(db,true,at(8))).active,0);assert.equal((await realtimeReport(db,true,at(34))).minutes.reduce((n,x)=>n+x.visitors,0),0);
+  await recordLive(db,req({visitor:id}),at(30));assert.equal((await realtimeReport(db,true,at(30))).active,1);
+  assert.equal(db.sql.prepare("SELECT COUNT(*) n FROM cms_pageviews_daily").get().n,0);
+  assert.ok(!JSON.stringify(db.sql.prepare("SELECT * FROM cms_analytics_live").all()).includes(id));assert.equal((await realtimeReport(db,false,at(30))).active,null);
+ }finally{db.sql.close()}
+});
+test("realtime: cross-origin, GPC, DNT, bot, raw extra fields, no ID, pause and daily cap prevent writes",async()=>{
+ const db=fixture();try{
+  for(const opts of [{headers:{Origin:"https://evil.test"}},{headers:{"User-Agent":"Googlebot"}},{headers:{DNT:"1"}},{headers:{"Sec-GPC":"1"}}])assert.equal(await recordLive(db,req({visitor:id},opts),day),false);
+  for(const payload of [{},{visitor:id,path:"/private"},{visitor:"someone@example.org"},{visitor:[id]},{visitor:"x".repeat(2000)}])assert.equal(await recordLive(db,req(payload),day),false);
+  db.sql.exec("UPDATE cms_builder_settings SET analytics_enabled=0");await recordLive(db,req({visitor:id}),day);assert.equal(db.sql.prepare("SELECT COUNT(*) n FROM cms_analytics_live").get().n,0);
+  db.sql.exec("UPDATE cms_builder_settings SET analytics_enabled=1; INSERT INTO cms_analytics_live_budget VALUES(1,'2026-12-22',3999)");
+  await recordLive(db,req({visitor:id}),day);await recordLive(db,req({visitor:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),day);
+  assert.equal(db.sql.prepare("SELECT events FROM cms_analytics_live_budget").get().events,4000);
+  const live=await realtimeReport(db,true,day);assert.equal(live.active,1);assert.equal(live.limited,true);
+  await recordLive(db,req({visitor:id}),new Date("2026-12-23T00:01:00Z"));assert.equal(db.sql.prepare("SELECT events FROM cms_analytics_live_budget").get().events,1);
+ }finally{db.sql.close()}
+});
+test("realtime staging is isolated and cross-origin requests rejected without writes",async()=>{
+ const origin="https://solusi-sertifikat-site.naufalhawari001.workers.dev";for(const [o,status] of [[origin,204],["https://evil.test",403]])assert.equal((await site.fetch(new Request(origin+"/_ss/live",{method:"POST",headers:{Origin:o,"User-Agent":"Mozilla"}}),{})).status,status);
 });

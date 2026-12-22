@@ -24,7 +24,7 @@ export default {async fetch(request,env){
     }catch{}
     return new Response(null,{status:503,headers});
   }
-  if(staging&&u.pathname==="/_ss/visit")return new Response(null,{status:request.method!=="POST"?405:shouldCount(request)?204:403,headers:{"Cache-Control":"no-store","X-Robots-Tag":"noindex"}});
+  if(staging&&["/_ss/visit","/_ss/live"].includes(u.pathname))return new Response(null,{status:request.method!=="POST"?405:shouldCount(request)?204:403,headers:{"Cache-Control":"no-store","X-Robots-Tag":"noindex"}});
   let r;
   if(u.pathname==="/robots.txt"){
     r=new Response(staging?"User-agent: *\nDisallow: /\n":"User-agent: *\nAllow: /\nDisallow: /_ss/\nSitemap: https://"+www+"/sitemap.xml\n",{headers:{"Content-Type":"text/plain; charset=utf-8"}});

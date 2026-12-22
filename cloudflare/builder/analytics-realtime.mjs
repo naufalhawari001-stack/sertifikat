@@ -1,0 +1,38 @@
+import {estimateUnique} from "./analytics-collector.mjs";
+const nf=new Intl.NumberFormat("id-ID");
+const num=x=>nf.format(x);
+const hm=t=>new Intl.DateTimeFormat("id-ID",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"}).format(new Date(t*60000));
+const merge=(map,r)=>map.set(Number(r.bucket),Math.max(map.get(Number(r.bucket))||0,Number(r.rank)));
+const estimate=map=>estimateUnique([...map].map(([bucket,rank])=>({bucket,rank})));
+export async function realtimeReport(db,enabled,clock=new Date()){
+ const minute=Math.floor(clock.getTime()/60000),day=clock.toISOString().slice(0,10),buckets=Array.from({length:30},()=>new Map()),active=new Map();
+ const budget=await db.prepare("SELECT day,events FROM cms_analytics_live_budget WHERE singleton=1").first();
+ if(enabled){
+  const rows=(await db.prepare("SELECT minute,bucket,rank FROM cms_analytics_live WHERE minute BETWEEN ? AND ? ORDER BY minute").bind(minute-29,minute).all()).results;
+  for(const r of rows){const i=Number(r.minute)-minute+29;if(i<0||i>29)continue;merge(buckets[i],r);if(i>=25)merge(active,r)}
+ }
+ return {enabled,limited:enabled&&budget?.day===day&&Number(budget.events)>=4000,active:enabled?estimate(active):null,minutes:buckets.map((m,i)=>({minute:minute-29+i,label:hm(minute-29+i),visitors:enabled?estimate(m):null})),updatedAt:clock.toISOString()};
+}
+export function realtimePanel(r,url){
+ const peak=Math.max(1,...r.minutes.map(x=>x.visitors??0));
+ return '<section class="an-panel an-live" data-realtime data-url="'+url+'?live=1"><div class="an-live-overview"><div class="an-live-head"><span class="an-live-badge'+(!r.enabled||r.limited?' off':'')+'" data-live-badge><span class="an-live-dot"></span><span data-live-status>'+(!r.enabled?'Dijeda':r.limited?'Batas harian tercapai':'Realtime')+'</span></span><button class="an-live-refresh" type="button" data-live-refresh aria-label="Perbarui statistik realtime">↻ Perbarui</button></div><h2>Pengunjung aktif</h2><div class="an-live-count" data-live-count aria-live="polite">'+(r.active===null?"—":num(r.active))+'</div><p>Estimasi browser aktif dalam 5 menit terakhir</p><span class="an-muted">Hanya browser yang mengizinkan ID anonim.</span></div><div class="an-live-graph"><div class="an-panel-head"><div><h2>Aktivitas 30 menit terakhir</h2><p class="an-sub">Browser aktif per menit · UTC</p></div><span class="an-muted" data-live-updated>Terakhir diperbarui '+hm(Math.floor(Date.parse(r.updatedAt)/60000))+' UTC</span></div><div class="an-live-bars" aria-label="Grafik aktivitas 30 menit terakhir">'+r.minutes.map(m=>'<div class="an-live-bar" title="'+m.label+' UTC: '+(m.visitors===null?'Dijeda':num(m.visitors))+'"><i style="height:'+((m.visitors??0)/peak*100).toFixed(1)+'%"></i></div>').join("")+'</div><div class="an-live-axis"><span data-live-start>'+r.minutes[0].label+'</span><span data-live-mid>'+r.minutes[15].label+'</span><span data-live-end>'+r.minutes[29].label+'</span></div><p class="an-muted" data-live-hint>'+(!r.enabled?'Pencatatan statistik sedang dijeda.':r.limited?'Batas realtime hari ini tercapai; angka berikutnya mungkin tidak lengkap.':'Diperbarui otomatis setiap 30 detik. Data realtime tidak mengikuti filter tanggal historis.')+'</p></div></section>';
+}
+export const LIVE_CSS=`
+.an .an-live{display:grid;grid-template-columns:minmax(220px,28%) minmax(0,1fr);gap:22px;align-items:stretch;margin-bottom:16px;padding:20px}.an .an-live-overview{border-right:1px solid var(--an-border);padding-right:20px;display:grid;align-content:start;gap:7px}.an .an-live-head{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:3px}.an .an-live-badge{display:flex;align-items:center;gap:6px;color:#06784e;background:#e6f8ef;border-radius:30px;padding:5px 9px;font:650 11px system-ui}.an .an-live-badge.off{color:#8a5b0d;background:#fff4de}.an .an-live-dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px #10a8701a}.an .an-live-refresh{cursor:pointer;border:1px solid #dfe7ef;background:white;color:#36536e;padding:5px 8px;border-radius:7px;font-size:11px;font-weight:650}.an .an-live-refresh:disabled{opacity:.55;cursor:wait}.an .an-live-count{font-size:clamp(38px,4vw,56px);line-height:1.05;font-weight:790;letter-spacing:-2px;color:#087c56;font-variant-numeric:tabular-nums}.an .an-live-overview p{font-size:13px;margin:0;color:#344761}.an .an-live-graph{min-width:0}.an .an-live-bars{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));align-items:stretch;gap:3px;height:80px;margin-top:12px;border-bottom:1px solid #dce9e4;background:repeating-linear-gradient(to top,#f0f4f5 0 1px,transparent 1px 25%)}.an .an-live-bar{position:relative;min-width:0;border-radius:3px}.an .an-live-bar i{position:absolute;bottom:0;left:0;width:100%;min-height:2px;background:#53bd9a;border-radius:4px 4px 0 0}.an .an-live-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--an-muted);margin-top:6px}.an .an-live-graph>p{margin:8px 0 0}
+@media(max-width:850px){.an .an-live{grid-template-columns:1fr;padding:15px;gap:15px}.an .an-live-overview{padding:0 0 14px;border-right:0;border-bottom:1px solid var(--an-border)}.an .an-live-bars{height:65px}}
+`;
+export const LIVE_SCRIPT=String.raw`
+(()=>{const root=document.querySelector("[data-realtime]");if(!root)return;const find=s=>root.querySelector(s),button=find("[data-live-refresh]"),fmt=new Intl.NumberFormat("id-ID"),time=new Intl.DateTimeFormat("id-ID",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"});let busy=false;
+ async function refresh(){if(busy||document.visibilityState==="hidden")return;busy=true;button.disabled=true;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);try{
+  const response=await fetch(root.dataset.url,{credentials:"same-origin",cache:"no-store",signal:controller.signal});if(!response.ok||!response.headers.get("content-type")?.includes("application/json"))throw Error("Invalid response");
+  const data=await response.json();if(!Array.isArray(data.minutes)||data.minutes.length!==30||!(data.active===null||Number.isFinite(data.active)))throw Error("Invalid data");
+  find("[data-live-count]").textContent=data.active===null?"—":fmt.format(data.active);
+  find("[data-live-badge]").classList.toggle("off",!data.enabled||data.limited);find("[data-live-status]").textContent=!data.enabled?"Dijeda":data.limited?"Batas harian tercapai":"Realtime";
+  find("[data-live-updated]").textContent="Terakhir diperbarui "+time.format(new Date(data.updatedAt))+" UTC";
+  const peak=Math.max(1,...data.minutes.map(m=>m.visitors??0));root.querySelectorAll(".an-live-bar").forEach((bar,i)=>{const m=data.minutes[i];bar.title=m.label+" UTC: "+(m.visitors===null?"Dijeda":fmt.format(m.visitors));bar.firstElementChild.style.height=((m.visitors??0)/peak*100).toFixed(1)+"%"});
+  find("[data-live-start]").textContent=data.minutes[0].label;find("[data-live-mid]").textContent=data.minutes[15].label;find("[data-live-end]").textContent=data.minutes[29].label;
+  find("[data-live-hint]").textContent=!data.enabled?"Pencatatan statistik sedang dijeda.":data.limited?"Batas realtime hari ini tercapai; angka berikutnya mungkin tidak lengkap.":"Diperbarui otomatis setiap 30 detik. Data realtime tidak mengikuti filter tanggal historis.";
+ }catch{find("[data-live-hint]").textContent="Belum dapat memperbarui. Angka terakhir tetap ditampilkan; coba perbarui atau login kembali."}finally{clearTimeout(timer);busy=false;button.disabled=false}}
+ button.addEventListener("click",refresh);setInterval(refresh,30000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refresh()});
+})();
+`;

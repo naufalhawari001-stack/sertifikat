@@ -1,3 +1,5 @@
+import {realtimeReport,realtimePanel,LIVE_CSS,LIVE_SCRIPT} from "./analytics-realtime.mjs";
+import {comparisonReport,comparisonPanel,COMPARISON_CSS,COMPARISON_SCRIPT} from "./analytics-comparison.mjs";
 import {analyticsDetails,detailPanels,detailCSV,DETAILS_CSS} from "./analytics-details.mjs";
 import {adminShell} from "../cms/shell.mjs";
 import {esc} from "./model.mjs";
@@ -16,14 +18,27 @@ const interval=(start,end)=>fmt(start,true)+" – "+fmt(end);
 
 export function selectedPeriod(raw){return PERIODS.includes(Number(raw))?Number(raw):30}
 
+function validDay(value){return typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&value>="2000-01-01"&&Number.isFinite(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value}
+export function selectedRange(params,clock=new Date()){
+ const today=clock.toISOString().slice(0,10),period=selectedPeriod(params.get("period"));
+ const start=params.get("start"),end=params.get("end");
+ if(params.has("start")||params.has("end")){
+  const length=validDay(start)&&validDay(end)?Math.round((Date.parse(end)-Date.parse(start))/DAY)+1:0;
+  if(length>=1&&length<=90&&end<=today)return {period:length,start,end,custom:true,error:null};
+  return {period,start:dayAt(today,1-period),end:today,custom:false,error:"Rentang tidak valid. Pilih tanggal awal dan akhir, maksimal 90 hari, dan tidak melebihi hari ini (UTC)."};
+ }
+ return {period,start:dayAt(today,1-period),end:today,custom:false,error:null};
+}
+const queryFor=r=>r.custom?"start="+r.start+"&amp;end="+r.end:"period="+r.period;
 export async function analyticsReport(db,period,clock=new Date()){
- period=selectedPeriod(period);
- const today=clock.toISOString().slice(0,10),start=dayAt(today,1-period),prevStart=dayAt(start,-period),prevEnd=dayAt(start,-1);
+ const range=typeof period==="object"&&period!==null?period:selectedRange(new URLSearchParams({period:String(period)}),clock);
+ period=range.period;
+ const today=clock.toISOString().slice(0,10),start=range.start,end=range.end,prevStart=dayAt(start,-period),prevEnd=dayAt(start,-1);
  // All historical totals remain intact. Each day is recorded in UTC, so old totals
  // cannot be retroactively converted to WIB.
- const totals=await db.prepare("SELECT COALESCE(SUM(views),0) AS total, MIN(day) AS first_day, MAX(day) AS last_day, COALESCE(SUM(CASE WHEN day>=? AND day<=? THEN views ELSE 0 END),0) AS month FROM cms_pageviews_daily").bind(today.slice(0,7)+"-01",today).first();
+ const totals=await db.prepare("SELECT COALESCE(SUM(views),0) AS total, MIN(day) AS first_day, MAX(day) AS last_day, COALESCE(SUM(CASE WHEN day>=? AND day<=? THEN views ELSE 0 END),0) AS month, COALESCE(SUM(CASE WHEN day=? THEN views ELSE 0 END),0) AS today_views, COALESCE(SUM(CASE WHEN day=? THEN views ELSE 0 END),0) AS yesterday_views FROM cms_pageviews_daily").bind(today.slice(0,7)+"-01",today,today,dayAt(today,-1)).first();
  const first=totals?.first_day||null;
- const rows=(await db.prepare("SELECT day,views FROM cms_pageviews_daily WHERE day BETWEEN ? AND ? ORDER BY day").bind(prevStart,today).all()).results;
+ const rows=(await db.prepare("SELECT day,views FROM cms_pageviews_daily WHERE day BETWEEN ? AND ? ORDER BY day").bind(prevStart,end).all()).results;
  const byDay=new Map(rows.map(r=>[r.day,Number(r.views)]));
  const value=day=>first&&day>=first?(byDay.get(day)??0):null;
  const days=Array.from({length:period},(_,i)=>{const day=dayAt(start,i);return {day,views:value(day)}});
@@ -31,7 +46,7 @@ export async function analyticsReport(db,period,clock=new Date()){
  const observed=days.filter(r=>r.views!==null),covered=observed.length,views=sum(days),prior=sum(previous);
  const peak=observed.reduce((p,r)=>!p||r.views>p.views?r:p,null);
  const weekdaysData=[1,2,3,4,5,6,0].map(i=>{const items=observed.filter(r=>new Date(r.day+"T00:00:00Z").getUTCDay()===i);return {label:weekdays[i],views:sum(items),days:items.length}});
- return {period,today,start,prevStart,prevEnd,days,first,last:totals?.last_day||null,total:Number(totals?.total||0),month:Number(totals?.month||0),views,prior,covered,previousCovered:previous.filter(r=>r.views!==null).length,active:observed.filter(r=>r.views>0).length,average:covered?views/covered:null,peak:peak?.views>0?peak:null,weekdaysData,todayViews:value(today),yesterdayViews:value(dayAt(today,-1))};
+ return {period,today,start,end,custom:range.custom,error:range.error,prevStart,prevEnd,days,previous,first,last:totals?.last_day||null,total:Number(totals?.total||0),month:Number(totals?.month||0),views,prior,covered,previousCovered:previous.filter(r=>r.views!==null).length,active:observed.filter(r=>r.views>0).length,average:covered?views/covered:null,peak:peak?.views>0?peak:null,weekdaysData,todayViews:first&&today>=first?Number(totals.today_views):null,yesterdayViews:first&&dayAt(today,-1)>=first?Number(totals.yesterday_views):null};
 }
 function change(current,previous,known=true){
  if(!known||current===null||previous===null)return '<span class="an-muted">Belum ada pembanding</span>';
@@ -104,13 +119,18 @@ export function analyticsCSV(r){
  return "\ufeffTanggal (UTC),Tayangan,Status\r\n"+r.days.map(x=>x.day+","+(x.views??"")+","+(x.views===null?"Belum tercatat":"Tercatat")).join("\r\n")+"\r\n";
 }
 export async function analyticsAdmin(db,url,enabled,clock=new Date()){
- const r=await analyticsReport(db,url.searchParams.get("period"),clock);
+ if(url.searchParams.get("live")==="1")return Response.json(await realtimeReport(db,enabled,clock),{headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}});
+ const range=selectedRange(url.searchParams,clock);
+ if(range.error&&url.searchParams.has("export"))return new Response(range.error,{status:400,headers:{"Cache-Control":"private, no-store","Content-Type":"text/plain; charset=utf-8"}});
+ const r=await analyticsReport(db,range,clock);
  if(url.searchParams.get("export")==="csv"){
-  return new Response(analyticsCSV(r),{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="statistik-solusi-sertifikat-'+r.start+'-'+r.today+'.csv"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}});
+  return new Response(analyticsCSV(r),{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="statistik-solusi-sertifikat-'+r.start+'-'+r.end+'.csv"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}});
  }
- const details=await analyticsDetails(db,r.start,r.today);
- if(url.searchParams.get("export")==="detail")return new Response(detailCSV(details),{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="rincian-statistik-'+r.start+'-'+r.today+'.csv"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}});
+ const details=await analyticsDetails(db,r.start,r.end);
+ if(url.searchParams.get("export")==="detail")return new Response(detailCSV(details),{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="rincian-statistik-'+r.start+'-'+r.end+'.csv"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}});
+ const comparison=await comparisonReport(db,r,details),live=await realtimeReport(db,enabled,clock);
+ const filter='<form class="an-range" data-date-range method="get" action="'+URL_PATH+'"><label>Tanggal awal<input type="date" name="start" min="2000-01-01" max="'+r.today+'" value="'+r.start+'" required></label><label>Tanggal akhir<input type="date" name="end" min="2000-01-01" max="'+r.today+'" value="'+r.end+'" required></label><button type="submit">Terapkan tanggal</button><p>Rentang kustom · maksimal 90 hari · UTC</p></form>'+(r.error?'<div class="an-range-error" role="alert">'+esc(r.error)+'</div>':'');
  const priorKnown=r.previousCovered===r.period&&r.covered===r.period;
- const body='<div class="an"><div class="an-head"><div><h1>Statistik kunjungan</h1><p>Pantau tayangan dan performa website Solusi Sertifikat.</p></div><div class="an-controls"><div class="an-segment" role="navigation" aria-label="Periode statistik">'+PERIODS.map(p=>'<a href="'+URL_PATH+'?period='+p+'"'+(p===r.period?' aria-current="page"':'')+'>'+p+' hari</a>').join("")+'</div><a class="an-export" href="'+URL_PATH+'?period='+r.period+'&amp;export=csv">'+icon("download")+' Ekspor CSV</a></div></div><div class="an-meta"><span class="an-date">'+icon("calendar")+esc(interval(r.start,r.today))+' · UTC</span><span class="an-status'+(enabled?'':' off')+'">'+(enabled?'Pencatatan aktif':'Pencatatan dijeda')+'</span></div><div class="an-kpis">'+kpi("Tayangan periode",num(r.views),"trend",change(r.views,r.prior,priorKnown)+'<span>vs '+r.period+' hari sebelumnya</span>',true)+kpi("Pengunjung unik",details.unique===null?"—":num(details.unique),"user",'<span>Estimasi browser anonim</span><span>'+num(details.identified)+' tayangan dengan ID</span>')+kpi("Hari ini",r.todayViews===null?"—":num(r.todayViews),"eye",change(r.todayViews,r.yesterdayViews)+'<span>vs kemarin · hari belum selesai</span>')+kpi("Rata-rata harian",r.average===null?"—":num(Math.round(r.average*10)/10),"activity",'<span>Per hari sejak pencatatan</span><span>'+r.covered+' hari dalam periode</span>')+kpi("Total sepanjang waktu",num(r.total),"chart",'<span>'+(r.first?'Sejak '+esc(fmt(r.first)):'Belum ada data')+'</span>')+'</div><div class="an-layout">'+graph(r)+summary(r)+'</div>'+detailPanels(details,r,URL_PATH)+'<div class="an-lower">'+history(r)+weekly(r)+'</div><p class="an-method">'+icon("info")+'<span>Tayangan berbeda dari pengunjung unik. ID acak hanya digunakan setelah persetujuan; server menyimpan register agregat, bukan ID mentah, IP, URL referrer atau identitas pengunjung. Tanggal mengikuti UTC. Rincian dibatasi 5.000 tayangan/hari dan total 20.000/hari; pemblokir JavaScript, bot, serta pilihan privasi dapat memengaruhi angka.</span></p></div>';
- return adminShell(body,{title:"Statistik",active:"analytics",css:CSS+DETAILS_CSS,script:SCRIPT});
+ const body='<div class="an"><div class="an-head"><div><h1>Statistik kunjungan</h1><p>Pantau tayangan dan performa website Solusi Sertifikat.</p></div><div class="an-controls"><div class="an-segment" role="navigation" aria-label="Periode statistik">'+PERIODS.map(p=>'<a href="'+URL_PATH+'?period='+p+'"'+(!r.custom&&p===r.period?' aria-current="page"':'')+'>'+p+' hari</a>').join("")+'</div><a class="an-export" href="'+URL_PATH+'?'+queryFor(r)+'&amp;export=csv">'+icon("download")+' Ekspor CSV</a></div></div>'+filter+'<div class="an-meta"><span class="an-date">'+icon("calendar")+esc(interval(r.start,r.end))+' · UTC</span><span class="an-status'+(enabled?'':' off')+'">'+(enabled?'Pencatatan aktif':'Pencatatan dijeda')+'</span></div>'+realtimePanel(live,URL_PATH)+'<div class="an-kpis">'+kpi("Tayangan periode",num(r.views),"trend",change(r.views,r.prior,priorKnown)+'<span>vs '+r.period+' hari sebelumnya</span>',true)+kpi("Pengunjung unik",details.unique===null?"—":num(details.unique),"user",'<span>Estimasi browser anonim</span><span>'+num(details.identified)+' tayangan dengan ID</span>')+kpi("Hari ini",r.todayViews===null?"—":num(r.todayViews),"eye",change(r.todayViews,r.yesterdayViews)+'<span>vs kemarin · hari belum selesai</span>')+kpi("Rata-rata harian",r.average===null?"—":num(Math.round(r.average*10)/10),"activity",'<span>Per hari sejak pencatatan</span><span>'+r.covered+' hari dalam periode</span>')+kpi("Total sepanjang waktu",num(r.total),"chart",'<span>'+(r.first?'Sejak '+esc(fmt(r.first)):'Belum ada data')+'</span>')+'</div><div class="an-layout">'+graph(r)+summary(r)+'</div>'+comparisonPanel(comparison,r)+detailPanels(details,r,URL_PATH,queryFor(r))+'<div class="an-lower">'+history(r)+weekly(r)+'</div><p class="an-method">'+icon("info")+'<span>Tayangan berbeda dari pengunjung unik. ID acak hanya digunakan setelah persetujuan; server menyimpan register agregat, bukan ID mentah, IP, URL referrer atau identitas pengunjung. Tanggal mengikuti UTC. Rincian dibatasi 5.000 tayangan/hari dan total 20.000/hari; pemblokir JavaScript, bot, serta pilihan privasi dapat memengaruhi angka.</span></p></div>';
+ return adminShell(body,{title:"Statistik",active:"analytics",css:CSS+DETAILS_CSS+LIVE_CSS+COMPARISON_CSS,script:SCRIPT+LIVE_SCRIPT+COMPARISON_SCRIPT});
 }
