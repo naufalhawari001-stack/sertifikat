@@ -22,14 +22,31 @@ export async function publicStats(request,env){
  }catch{return new Response(null,{status:503,headers:{"Cache-Control":"no-store","X-Robots-Tag":"noindex"}})}
 }
 export const FOOTER_CSS=`
-.ss-footer-stats{box-sizing:border-box;width:min(calc(100% - 32px),1120px);margin:20px auto 12px;padding:18px 20px;border:1px solid #c7d3e0;border-radius:12px;background:#f7fafc;color:#1b3049;font:14px/1.5 system-ui,sans-serif;text-align:left}
-.ss-footer-stats *{box-sizing:border-box}.ss-footer-stats h2{font:700 16px/1.4 system-ui,sans-serif;color:#1b3049;margin:0 0 12px;letter-spacing:normal}.ss-footer-stats dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}.ss-footer-stats dl>div{min-width:0;background:#fff;border:1px solid #dae2eb;border-radius:8px;padding:11px 13px}.ss-footer-stats dt{color:#52667d;font-size:12px;font-weight:600}.ss-footer-stats dd{color:#154d6b;font-size:clamp(20px,3vw,30px);line-height:1.25;font-weight:780;margin:5px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.ss-footer-stats p{color:#52667d;font-size:11px;margin:10px 0 0;line-height:1.55}
-@media(max-width:650px){.ss-footer-stats{padding:14px;width:calc(100% - 24px)}.ss-footer-stats dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ss-footer-stats{box-sizing:border-box;min-width:0;width:100%;text-align:left;color:inherit;font-family:inherit}
+.ss-footer-stats *{box-sizing:border-box}
+.ss-footer-stats h4{color:inherit;font-size:1.125rem;line-height:1.5rem;font-weight:700;margin:0 0 1.5rem;overflow-wrap:break-word}
+footer [data-ss-stats-slot] .ss-footer-stats h4,footer .ss-footer-stats--column h4{color:#fff}
+.ss-footer-stats dl{margin:0;padding:0;font-size:.875rem;line-height:1.25rem}
+.ss-footer-stats dl>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:6px;row-gap:0;margin:0 0 .75rem}
+.ss-footer-stats dt{min-width:0;flex:1 1 90px;font-weight:400;overflow-wrap:break-word}
+.ss-footer-stats dd{margin:0;font-size:inherit;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+.ss-footer-stats p{font-size:.6875rem;line-height:1rem;margin:.5rem 0 0;opacity:.85}
+.ss-footer-stats--standalone{width:min(100%,15rem);margin:1.25rem 0 0}
+@media(max-width:639px){.ss-footer-stats h4{margin-bottom:1rem}}
 `;
 export const FOOTER_JS=String.raw`(()=>{"use strict";if(location.hostname!=="www.solusi-sertifikat.com")return;const mount=()=>{if(document.querySelector("[data-ss-footer-stats]"))return;const footer=document.querySelector("footer");if(!footer)return;const box=document.createElement("section");box.className="ss-footer-stats";box.dataset.ssFooterStats="";box.setAttribute("aria-labelledby","ss-footer-stat-title");
- box.innerHTML='<h2 id="ss-footer-stat-title">Statistik pengunjung</h2><dl><div><dt>Tayangan hari ini</dt><dd data-stat="today">—</dd></div><div><dt>Tayangan bulan ini</dt><dd data-stat="month">—</dd></div><div><dt>Total tayangan</dt><dd data-stat="total">—</dd></div><div><dt>Pengunjung unik hari ini</dt><dd data-stat="uniqueToday">—</dd></div></dl><p data-stat-note>Memuat statistik publik…</p>';
- footer.append(box);
+ box.innerHTML='<h4 id="ss-footer-stat-title">Statistik Pengunjung</h4><dl><div><dt>Tayangan hari ini</dt><dd data-stat="today">—</dd></div><div><dt>Tayangan bulan ini</dt><dd data-stat="month">—</dd></div><div><dt>Total tayangan</dt><dd data-stat="total">—</dd></div><div><dt>Unik hari ini</dt><dd data-stat="uniqueToday">—</dd></div></dl><p data-stat-note>Memuat statistik publik…</p>';
+ // The existing footer has a dedicated fifth column immediately after Hubungi.
+ const slot=footer.querySelector("[data-ss-stats-slot]");
+ if(slot){slot.append(box);}
+ else{
+  const heading=[...footer.querySelectorAll("h2,h3,h4,h5")].find(h=>h.textContent.trim().toLowerCase()==="hubungi");
+  const contact=heading?.parentElement,next=contact?.nextElementSibling;
+  if(contact&&next&&!next.textContent.trim()&&!next.children.length){box.classList.add("ss-footer-stats--column");next.append(box);}
+  else if(contact){box.classList.add("ss-footer-stats--column");contact.after(box);}
+  else{box.classList.add("ss-footer-stats--standalone");(footer.querySelector(":scope > .wrap")||footer).append(box);}
+ }
  let busy=false,done=false;const formatter=new Intl.NumberFormat("id-ID");
- async function refresh(){if(busy||done||!box.isConnected)return;busy=true;try{const r=await fetch("/_ss/footer-stats",{credentials:"omit"});if(!r.ok)throw Error();const d=await r.json();for(const key of ["today","month","total","uniqueToday"]){if(!Number.isSafeInteger(d[key])||d[key]<0)throw Error();box.querySelector('[data-stat="'+key+'"]').textContent=formatter.format(d[key]);}box.querySelector("[data-stat-note]").textContent="Data agregat · UTC · Pengunjung unik adalah estimasi browser yang mengizinkan ID anonim."+(d.recording?"":" Pencatatan sedang dijeda.");done=true;}catch{box.querySelector("[data-stat-note]").textContent="Statistik belum tersedia.";done=true;}finally{busy=false}}
+ async function refresh(){if(busy||done||!box.isConnected)return;busy=true;try{const r=await fetch("/_ss/footer-stats",{credentials:"omit"});if(!r.ok)throw Error();const d=await r.json();for(const key of ["today","month","total","uniqueToday"]){if(!Number.isSafeInteger(d[key])||d[key]<0)throw Error();box.querySelector('[data-stat="'+key+'"]').textContent=formatter.format(d[key]);}box.querySelector("[data-stat-note]").textContent="UTC · Unik: estimasi browser dengan ID anonim."+(d.recording?"":" Pencatatan sedang dijeda.");done=true;}catch{box.querySelector("[data-stat-note]").textContent="Statistik belum tersedia.";done=true;}finally{busy=false}}
  if("IntersectionObserver" in window){const observer=new IntersectionObserver(items=>{if(items.some(x=>x.isIntersecting)){observer.disconnect();refresh();}},{rootMargin:"300px"});observer.observe(box)}else refresh();
  };const start=()=>{setTimeout(()=>{mount();const observer=new MutationObserver(()=>{if(!document.querySelector("[data-ss-footer-stats]"))mount()});observer.observe(document.body,{childList:true,subtree:true});},500);};if(document.readyState==="complete")start();else window.addEventListener("load",start,{once:true});})()`;
