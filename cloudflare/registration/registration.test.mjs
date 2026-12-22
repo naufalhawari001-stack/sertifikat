@@ -540,6 +540,7 @@ test("registration media picker reuses published CMS and example media across pr
  const {exampleAdmin,examplePublicUrl,examplePreviewUrl}=await import("./example-media.mjs"),{registrationEditor}=await import("./editor.mjs"),{defaultContent,loadContent}=await import("./content.mjs"),{rolePermissions}=await import("../cms/rbac.mjs");
  const user={role:"administrator",permissions:rolePermissions("administrator"),email:"client@example.test"},limited={role:"administrator",permissions:new Set(["registration.read","registration.write"]),email:"limited@example.test"},reader={role:"administrator",permissions:new Set(["registration.read"]),email:"reader@example.test"};
  const publicId=crypto.randomUUID(),privId=crypto.randomUUID(),publicRef="cms-"+publicId+".png",privRef="cms-"+privId+".png",oldRef="legacy-existing-image.png";
+ db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',2,2,150,'verified',1)");
  const insert=db.prepare("INSERT INTO cms_builder_media(id,ext,mime,bytes,label,state,created_at,day) VALUES(?,'png','image/png',?,?,?,1,'2026-12-22')");
  insert.run(publicId,png.length,"Contoh KTP publik","published");insert.run(privId,png.length,"Gambar privat","ready");
  media.set("builder/"+publicId+".png",png);media.set("builder/"+privId+".png",png);
@@ -556,13 +557,14 @@ test("registration media picker reuses published CMS and example media across pr
  assert.equal((await worker.fetch(new Request(library),env)).status,403);
  assert.equal((await exampleAdmin(new Request(library),env,library,reader)).status,403);
  const items=(await (await exampleAdmin(new Request(library),env,library,user)).json()).items;
- assert.deepEqual(new Set(items.map(i=>i.ref)),new Set([publicRef,oldRef,exampleRef]));
+ assert.deepEqual(new Set(items.map(i=>i.ref)),new Set([publicRef,oldRef,"legacy-private-image.png",exampleRef]));
  const limitedItems=(await (await exampleAdmin(new Request(library),env,library,limited)).json()).items;
  assert.deepEqual(limitedItems.map(x=>x.ref),[exampleRef]);
- for(const ref of [publicRef,oldRef,exampleRef]){let url=new URL(origin+examplePreviewUrl(ref));assert.equal((await exampleAdmin(new Request(url),env,url,user)).status,200);}
- for(const ref of [privRef,"legacy-private-image.png"]){let url=new URL(origin+examplePreviewUrl(ref));assert.equal((await exampleAdmin(new Request(url),env,url,user)).status,404);}
+ for(const ref of [publicRef,oldRef,"legacy-private-image.png",exampleRef]){let url=new URL(origin+examplePreviewUrl(ref));assert.equal((await exampleAdmin(new Request(url),env,url,user)).status,200);}
+ let hiddenUrl=new URL(origin+examplePreviewUrl(privRef));assert.equal((await exampleAdmin(new Request(hiddenUrl),env,hiddenUrl,user)).status,404);
+ const archiveUrl=new URL(origin+examplePreviewUrl("legacy-private-image.png"));assert.equal((await exampleAdmin(new Request(archiveUrl),env,archiveUrl,limited)).status,403);
  const retrieve=ref=>worker.fetch(new Request(origin+examplePublicUrl(ref)),env);
- assert.equal((await retrieve(publicRef)).status,404);
+ assert.equal((await retrieve(publicRef)).status,404);assert.equal((await retrieve("legacy-private-image.png")).status,404);
  const programForm=(programId,revision,ref,operation="save")=>{
   const program=defaultContent().programs.find(p=>p.id===programId),data={revision:String(revision),operation,programId:program.id,name:program.name,scheme:program.scheme,active:"1",requiresCompanyChoice:program.requiresCompanyChoice?"1":"",requiresSubordinates:program.requiresSubordinates?"1":"",eligibility:program.eligibility.join("\n"),rowCount:String(program.documents.length)};
   program.documents.forEach((d,i)=>{for(const [k,v] of Object.entries(d))data["row"+i+"_"+k]=typeof v==="boolean"?(v?"1":""):v;if(d.id==="ekTP")data["row"+i+"_exampleImage"]=ref});return data
@@ -576,7 +578,9 @@ test("registration media picker reuses published CMS and example media across pr
  let state=await loadContent(env.DB);assert.equal(state.published.programs.filter(p=>p.documents.some(d=>d.exampleImage===publicRef)).length,2);
  assert.equal((await retrieve(publicRef)).status,200);
  assert.equal(media.size,5);assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_example_media").get().n,1);
- assert.equal((await edit(programForm(K3_UMUM,2,oldRef,"publish"))).status,303);
+ assert.equal((await edit(programForm(K3_UMUM,2,oldRef,"publish"))).status,400);
+ const archiveForm=programForm(K3_UMUM,2,oldRef,"publish");const archiveKey=Object.keys(archiveForm).find(k=>k.endsWith("_exampleImage"));archiveForm[archiveKey.replace("_exampleImage","_exampleConfirmed")]="yes";
+ assert.equal((await edit(archiveForm)).status,303);
  assert.equal((await retrieve(oldRef)).status,200);assert.equal((await retrieve(publicRef)).status,200);
  db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=?").run(publicId);
  assert.equal((await retrieve(publicRef)).status,404);

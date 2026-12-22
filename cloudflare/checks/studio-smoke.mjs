@@ -656,7 +656,20 @@ try{
  await publicKtp.locator("summary").click();
  await publicKtp.locator(".sample-expanded .custom-example-fallback").waitFor({state:"visible"});
  assert.equal((await page.request.get(origin+"/registration-example/"+sharedRef)).status(),404);
- console.log("Pustaka Media: search, reuse example and published CMS asset across programs without duplicate storage, and fallback upon privatization passed.");
+ // The real migration keeps public-asset links empty; verified archive images
+ // are selectable with explicit confirmation but cannot be fetched publicly until published.
+ const archiveId="contoh-arsip-fixture",archiveRef="legacy-"+archiveId+".png";
+ db.prepare("INSERT INTO cms_assets(id,object_key,mime,bytes,sha256,state,created_at) VALUES(?,?,'image/png',?,'fixture','ready',1)").run(archiveId,"source-"+archiveId,testPNG.length);
+ await mediaStore.put("source-"+archiveId,testPNG);const archiveCount=objects.size;
+ await page.goto(editorUrl);
+ await selectImage(editKtp,archiveRef,"contoh-arsip-fixture");
+ assert.equal(await editKtp.locator('input[data-key="exampleConfirmed"]').inputValue(),"yes");
+ assert.equal((await page.request.get(origin+"/registration-example/"+archiveRef)).status(),404);
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf"}).click();
+ await page.waitForURL(editorUrl);
+ assert.equal((await page.request.get(origin+"/registration-example/"+archiveRef)).status(),200);
+ assert.equal(objects.size,archiveCount);
+ console.log("Pustaka Media: search, reuse example, verified migration archive and published CMS asset across programs without duplicate storage, and fallback upon privatization passed.");
 
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
