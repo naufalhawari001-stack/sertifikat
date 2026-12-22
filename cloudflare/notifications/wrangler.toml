@@ -1,0 +1,18 @@
+name = "solusi-sertifikat-notifications"
+main = "worker.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sertifikat-pendaftaran"
+database_id = "ed9cb1e9-3f2d-4831-8960-89c75dfdbcdb"
+
+[[send_email]]
+name = "EMAIL"
+destination_address = "naufalhawari001@gmail.com"
+allowed_sender_addresses = ["pendaftaran@notifikasi.solusi-sertifikat.com"]
+
+[triggers]
+crons = ["*/2 * * * *"]

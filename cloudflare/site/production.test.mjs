@@ -1,3 +1,5 @@
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {trainingSchemes} from "../../lib/training-registration.ts";
@@ -25,4 +27,23 @@ test("registration status exposes only the switch and forwards no visitor data",
    assert.deepEqual(await r.json(),{open,programs});
  }
  assert.equal((await site.fetch(req,{})).status,503);
+});
+
+test("public footer shows only aggregate actual counters; staging, POST, missing DB denied",async()=>{
+ const db=new DatabaseSync(":memory:");
+ db.exec(readFileSync(new URL("../builder/schema.sql",import.meta.url),"utf8"));
+ const day=new Date().toISOString().slice(0,10);
+ db.prepare("INSERT INTO cms_pageviews_daily(day,views) VALUES(?,55)").run(day);
+ db.prepare("INSERT INTO cms_analytics_unique(day,bucket,rank) VALUES(?,?,?)").run(day,1,2);
+ const CMS_DB={prepare(sql){return {bind(...args){return {first:async()=>db.prepare(sql).get(...args),all:async()=>({results:db.prepare(sql).all(...args)})}},first:async()=>db.prepare(sql).get()}}};
+ const url="https://www.solusi-sertifikat.com/_ss/footer-stats";
+ const res=await site.fetch(new Request(url+"?visitor=private",{headers:{Cookie:"secret"}}),{CMS_DB});
+ assert.equal(res.status,200);
+ assert.deepEqual(await res.json(),{today:55,month:55,total:55,uniqueToday:1,recording:true,day});
+ assert.match(res.headers.get("Cache-Control"),/max-age=120/);
+ assert.equal((await site.fetch(new Request(url,{method:"POST"}),{CMS_DB})).status,405);
+ assert.equal((await site.fetch(new Request(url),{})).status,503);
+ assert.equal((await site.fetch(new Request("https://solusi-sertifikat-site.naufalhawari001.workers.dev/_ss/footer-stats"),{CMS_DB})).status,404);
+ const script=await (await site.fetch(new Request(url+".js"),{})).text();
+ assert.match(script,/credentials:"omit"/);assert.doesNotMatch(script,/localStorage|document.cookie/);
 });

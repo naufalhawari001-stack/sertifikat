@@ -10,6 +10,7 @@ function envFixture(){
   const db=new DatabaseSync(":memory:");
   db.exec(readFileSync(new URL("./migrations/0001_registration.sql",import.meta.url),"utf8"));
   db.exec(readFileSync(new URL("./migrations/0002_program_status.sql",import.meta.url),"utf8"));
+ db.exec(readFileSync(new URL("./migrations/0003_registration_notifications.sql",import.meta.url),"utf8"));
   db.exec("UPDATE registration_program_status SET paused=0");
   function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
   const DB={prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}}};
@@ -36,6 +37,7 @@ test("validasi persyaratan POP dan non-POP, format berkas, escaping",async()=>{
   assert.equal(identity(form()).nik,"0000000000000000");
   assert.equal((await validatedFiles(form(),requirements(POP).docs)).files.length,17);
   const bad=form();bad.set("nik","123");assert.throws(()=>identity(bad));
+  for(const email of ["participant@example.test,other@example.test","Name<participant@example.test>","participant@example.test\nBcc:other@example.test","participant@exa,mple.test"]){const invalid=form();invalid.set("email",email);assert.throws(()=>identity(invalid));}
   const badFile=form();badFile.set("ekTP",new File(["not pdf"],"fake.pdf",{type:"application/pdf"}));await assert.rejects(validatedFiles(badFile,requirements(POP).docs));
   assert.equal(validSignature(new Uint8Array([37,80,68,70,45]),"application/pdf","pasFoto"),false);
   assert.equal(esc("<script>"),"&lt;script&gt;");
@@ -56,11 +58,13 @@ test("submit full POP, D1 references and R2 contents; idempotent retry; quota an
     const data=form();const res=await worker.fetch(request(data),env);assert.equal(res.status,201,await res.clone().text());const out=await res.json();
     assert.equal(db.prepare("SELECT status FROM registrations WHERE id=?").get(out.reference).status,"submitted");assert.equal(objects.size,17);
     assert.equal(db.prepare("SELECT count(*) as n FROM registration_files").get().n,17);
-    assert.equal((await worker.fetch(request(data),env)).status,200);assert.equal(objects.size,17);
+    assert.equal(db.prepare("SELECT admin_state FROM registration_notifications WHERE registration_id=?").get(out.reference).admin_state,"pending");
+    assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(out.reference).participant_state,"pending");
+    assert.equal((await worker.fetch(request(data),env)).status,200);assert.equal(objects.size,17);assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_notifications").get().n,1);
     const g=await worker.fetch(new Request(origin),env);const page=await g.text();assert.match(page,/method="post" action="\/api\/registrations"/);assert.ok(!page.includes("Peserta Uji"));
     env.R2_BUDGET_BYTES="1";assert.equal((await worker.fetch(request(form()),env)).status,503);
     env.R2_BUDGET_BYTES="1048576";fail();assert.equal((await worker.fetch(request(form()),env)).status,503);
-    const failed=db.prepare("SELECT * FROM registrations WHERE status='failed'").get();assert.equal(failed.nik,"");assert.equal(failed.reserved_bytes,0);assert.equal(objects.size,17);
+    const failed=db.prepare("SELECT * FROM registrations WHERE status='failed'").get();assert.equal(failed.nik,"");assert.equal(failed.reserved_bytes,0);assert.equal(objects.size,17);assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_notifications").get().n,1);
   }finally{globalThis.fetch=old;}
 });
 

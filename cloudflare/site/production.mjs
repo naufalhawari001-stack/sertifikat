@@ -1,5 +1,6 @@
 import {shouldCount} from "../builder/model.mjs";
 import {trainingSchemes} from "../../lib/training-registration.ts";
+import {publicStats,FOOTER_JS,FOOTER_CSS} from "./footer-stats.mjs";
 import site from "../builder/public.mjs";
 const www="www.solusi-sertifikat.com";
 const stage="solusi-sertifikat-site.naufalhawari001.workers.dev";
@@ -12,6 +13,13 @@ export default {async fetch(request,env){
     return Response.redirect("https://"+(staging?stage:www)+u.pathname+u.search,308);
   }
   if(/^\/(admin|api|studio)(\/|$)/i.test(u.pathname))return new Response(null,{status:404});
+  if(["/_ss/footer-stats","/_ss/footer-stats.js","/_ss/footer-stats.css"].includes(u.pathname)){
+    if(staging)return new Response(null,{status:404});
+    if(request.method!=="GET")return new Response(null,{status:405});
+    if(u.pathname==="/_ss/footer-stats")return publicStats(request,env);
+    const script=u.pathname.endsWith(".js");
+    return new Response(script?FOOTER_JS:FOOTER_CSS,{headers:{"Content-Type":script?"application/javascript; charset=utf-8":"text/css; charset=utf-8","Cache-Control":"public, max-age=3600","X-Robots-Tag":"noindex","X-Content-Type-Options":"nosniff"}});
+  }
   if(u.pathname==="/_ss/registration-status"){
     const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"};
     if(request.method!=="GET")return new Response(null,{status:405,headers});
@@ -37,5 +45,11 @@ export default {async fetch(request,env){
   if(staging||!r.ok||u.pathname.startsWith("/_ss/"))result.headers.set("X-Robots-Tag","noindex, nofollow");
   else result.headers.delete("X-Robots-Tag");
   if(r.headers.get("Content-Type")?.includes("text/html"))result.headers.set("Cache-Control","public, max-age=0, must-revalidate");
+  // Only attach a client-side aggregate widget to successful canonical HTML.
+  // Do not rewrite React-managed footer HTML before hydration.
+  if(!staging&&request.method==="GET"&&r.ok&&r.headers.get("Content-Type")?.includes("text/html")&&typeof HTMLRewriter!=="undefined"){
+    result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
+    return new HTMLRewriter().on("head",{element(e){e.append('<link rel="stylesheet" href="/_ss/footer-stats.css"><script defer src="/_ss/footer-stats.js"></script>',{html:true})}}).transform(result);
+  }
   return result;
 }};
