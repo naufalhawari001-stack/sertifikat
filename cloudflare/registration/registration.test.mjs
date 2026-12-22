@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "./worker.mjs";
-import { getProgramRequirements, programRequirements, portfolioCode } from "../../lib/training-registration.ts";
-import { requirements, identity, validatedFiles, validSignature, esc, POP } from "./validation.mjs";
+import { getProgramRequirements, getUploadRequirements, programRequirements, portfolioCode } from "../../lib/training-registration.ts";
+import { requirements, identity, validatedFiles, validSignature, esc, POP, MAX_FILE, MAX_TOTAL } from "./validation.mjs";
 const origin="https://pendaftaran.solusi-sertifikat.com";
 function envFixture(){
   const db=new DatabaseSync(":memory:");
@@ -23,6 +23,7 @@ function envFixture(){
 function form(program=POP){
   const data=new FormData();
   for(const [k,v] of Object.entries({program,nama:"Peserta Uji",nik:"0000000000000000",tempatLahir:"Kota Uji",tanggalLahir:"1999-01-01",email:"peserta@example.test",nomorWa:"081234567890",jumlahBawahan:"2",consent:"yes",requestId:crypto.randomUUID()}))data.set(k,v);
+  if(!requirements(program).requiresSubordinates)data.delete("jumlahBawahan");
   for(const d of requirements(program).docs){const image=d.id==="pasFoto";data.set(d.id,new File([new Uint8Array(image?[255,216,255,0]:[37,80,68,70,45,0])],image?"synthetic.jpg":"synthetic.pdf",{type:image?"image/jpeg":"application/pdf"}));}
   return data;
 }
@@ -169,7 +170,7 @@ test("POP, POM and POU requirements match the supplied portfolio structure and a
       assert.equal(!!req.warning,req.code==="POP");
       assert.equal(!!req.alternativeEligibility,req.code==="POP");
       assert.equal(!!req.documents.find(d=>d.startsWith("SK jabatan")),req.code!=="POU");
-      assert.equal(requirements(program).docs.length,req.code==="POP"?17:9);
+      assert.equal(requirements(program).docs.length,{POP:17,POM:18,POU:16}[req.code]);
       for(const open of [false,true]){
         db.exec("UPDATE registration_guard SET manual_pause="+(open?0:1));
         const response=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(program)),env);
@@ -182,10 +183,120 @@ test("POP, POM and POU requirements match the supplied portfolio structure and a
         const block=page.slice(page.indexOf(visible[0]),page.indexOf("</section>",page.indexOf(visible[0])));
         for(let i=0;i<8;i++)assert.ok(block.includes(portfolioCode(i))&&block.includes(esc(req.evidence[i])));
         assert.equal(page.includes('id="personal" disabled'),!open);
+        const upload=page.match(/<div class="upload-panel" data-upload-program="([^"]+)" data-upload-count="(\d+)">/g);
+        assert.equal(upload.length,1);
+        assert.ok(upload[0].includes(program));
+        assert.ok(upload[0].includes('data-upload-count="'+requirements(program).docs.length+'"'));
+        assert.equal(page.includes('id="supervisor-field" hidden'),req.code==="POU");
+
       }
     }
     assert.match(getProgramRequirements(POP).warning,/smelter\/industri/);
     assert.match(getProgramRequirements("Pengawas Operasional Madya (POM)").eligibility[2],/POP.*masih aktif/);
     assert.match(getProgramRequirements("Pengawas Operasional Utama (POU)").eligibility[1],/POM.*masih aktif/);
   }finally{db.close()}
+});
+
+test("each BNSP scheme requires exactly its own documents and persists correct labels and R2 objects",async()=>{
+  const old=globalThis.fetch;
+  globalThis.fetch=async()=>new Response(JSON.stringify({success:true,hostname:new URL(origin).hostname,action:"registration"}));
+  const {env,db,objects}=envFixture();
+  try {
+    db.exec("UPDATE registration_guard SET manual_pause=0");
+    const counts={POP:17,POM:18,POU:16};
+    let total=0;
+    for(const [program,req] of Object.entries(programRequirements)){
+      const upload=getUploadRequirements(program),docs=requirements(program).docs;
+      assert.equal(docs.length,counts[req.code]);
+      assert.equal(new Set(docs.map(d=>d.id)).size,docs.length);
+      assert.equal(upload.evidence.length,8);
+      assert.deepEqual(upload.evidence.map(d=>d.id),["br01","br02","br03","br04","br05","br06","br07","br08"]);
+      assert.deepEqual(upload.evidence.map(d=>d.label),req.evidence.map((label,i)=>portfolioCode(i)+" — "+label));
+      assert.match(upload.basic.find(d=>d.id==="ekTP").label,/E-KTP \/ SIM \/ paspor/);
+      assert.equal(upload.basic.some(d=>d.id==="ijazah"),req.code!=="POU");
+      assert.equal(upload.basic.some(d=>d.id==="skJabatan"),req.code!=="POU");
+      assert.equal(upload.requiresSubordinates,req.code!=="POU");
+      if(req.code!=="POP")assert.match(upload.basic.find(d=>d.id==="sertifikatKompetensi").label,req.code==="POM"?/\(POP\).*masih aktif/:/\(POM\).*masih aktif/);
+      else assert.ok(!upload.basic.some(d=>d.id==="sertifikatKompetensi"));
+      const good=form(program);
+      assert.equal(identity(good).jumlahBawahan,req.code==="POU"?0:2);
+      // Every missing document, duplicate field and mismatched/non-selected field is rejected.
+      for(const doc of docs){const incomplete=form(program);incomplete.delete(doc.id);await assert.rejects(validatedFiles(incomplete,docs),/Berkas wajib/);}
+      const missing=form(program);missing.delete("br08");
+      assert.equal((await worker.fetch(request(missing),env)).status,400);
+      const duplicate=form(program);duplicate.append("br01",duplicate.get("br01"));
+      assert.equal((await worker.fetch(request(duplicate),env)).status,400);
+      const extra=form(program);extra.set(req.code==="POU"?"skJabatan":req.code==="POP"?"sertifikatKompetensi":"unknown",extra.get("br01"));
+      assert.equal((await worker.fetch(request(extra),env)).status,400);
+      const fake=form(program);fake.set("br01",new File(["not a pdf"],"fake.pdf",{type:"application/pdf"}));
+      assert.equal((await worker.fetch(request(fake),env)).status,400);
+      const wrongPhoto=form(program);wrongPhoto.set("pasFoto",wrongPhoto.get("br01"));
+      assert.equal((await worker.fetch(request(wrongPhoto),env)).status,400);
+      assert.equal(objects.size,total);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM registrations WHERE program=?").get(program).n,0);
+      const response=await worker.fetch(request(good),env);
+      assert.equal(response.status,201,await response.clone().text());
+      const {reference}=await response.json();
+      const row=db.prepare("SELECT status,program,jumlah_bawahan,reserved_objects,reserved_bytes FROM registrations WHERE id=?").get(reference);
+      assert.equal(row.status,"submitted");assert.equal(row.program,program);assert.equal(row.reserved_objects,counts[req.code]);assert.equal(row.jumlah_bawahan,req.code==="POU"?0:2);
+      const files=db.prepare("SELECT kind,label,object_key,bytes FROM registration_files WHERE registration_id=? ORDER BY kind").all(reference);
+      assert.equal(files.length,counts[req.code]);
+      let bytes=0;
+      for(const file of files){
+        assert.equal(file.label,docs.find(d=>d.id===file.kind).label);
+        assert.equal(file.object_key,"registrations/"+reference+"/"+file.kind);
+        assert.equal(objects.get(file.object_key).byteLength,file.bytes);
+        bytes+=file.bytes;
+      }
+      assert.equal(row.reserved_bytes,bytes);
+      total+=counts[req.code];assert.equal(objects.size,total);
+      assert.equal((await worker.fetch(request(good),env)).status,200);
+      assert.equal((await worker.fetch(new Request(origin+"/admin/registrations/"+reference+"/file/br01"),env)).status,403);
+    }
+    assert.equal(total,51);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,3);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files").get().n,51);
+    // Authenticated admin can review/download newly supported certificates and BRs.
+    const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+    const jwk={...await crypto.subtle.exportKey("jwk",pair.publicKey),kid:"upload-admin-fixture"};
+    const b64=value=>Buffer.from(value).toString("base64url");
+    const now=Math.floor(Date.now()/1000),head=b64(JSON.stringify({alg:"RS256",kid:jwk.kid})),payload=b64(JSON.stringify({iss:env.ACCESS_ISSUER,aud:[env.ACCESS_AUD],exp:now+300,iat:now,email:"admin@example.test"}));
+    const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,new TextEncoder().encode(head+"."+payload));
+    const token=head+"."+payload+"."+b64(new Uint8Array(signature));
+    globalThis.fetch=async()=>new Response(JSON.stringify({keys:[jwk]}));
+    for(const [program,req] of Object.entries(programRequirements)){
+      const row=db.prepare("SELECT id FROM registrations WHERE program=?").get(program);
+      const authorized=path=>new Request(origin+"/admin/registrations/"+row.id+path,{headers:{"Cf-Access-Jwt-Assertion":token}});
+      const detail=await worker.fetch(authorized(""),env);
+      assert.equal(detail.status,200);
+      const content=await detail.text();
+      if(req.code==="POU")assert.match(content,/Tidak diwajibkan/);
+      if(req.code!=="POP"){
+        assert.ok(content.includes(esc(getUploadRequirements(program).basic.find(d=>d.id==="sertifikatKompetensi").label)));
+        const certificate=await worker.fetch(authorized("/file/sertifikatKompetensi"),env);
+        assert.equal(certificate.status,200);assert.match(certificate.headers.get("Content-Disposition"),/sertifikatKompetensi\.pdf/);
+        assert.equal(new Uint8Array(await certificate.arrayBuffer()).byteLength,6);
+      }
+      const evidence=await worker.fetch(authorized("/file/br08"),env);
+      assert.equal(evidence.status,200);assert.match(evidence.headers.get("Content-Disposition"),/br08\.pdf/);
+    }
+
+  }finally{globalThis.fetch=old;db.close();}
+});
+
+test("upload limits and identity are enforced independently of frontend scheme changes",async()=>{
+  const POM="Pengawas Operasional Madya (POM)",POU="Pengawas Operasional Utama (POU)";
+  const bad=form(POM);bad.delete("jumlahBawahan");assert.throws(()=>identity(bad));
+  const zero=form(POM);zero.set("jumlahBawahan","0");assert.throws(()=>identity(zero));
+  assert.equal(identity(form(POU)).jumlahBawahan,0);
+  // Legacy non-BNSP programs retain their prior upload schema.
+  for(const program of ["Ahli K3 Umum","Petugas P3K"]){
+    assert.equal(requirements(program).docs.length,9);
+    assert.equal((await validatedFiles(form(program),requirements(program).docs)).files.length,9);
+  }
+  const tooBig=form(POM);tooBig.set("br01",new File([new Uint8Array(MAX_FILE+1)],"large.pdf",{type:"application/pdf"}));
+  await assert.rejects(validatedFiles(tooBig,requirements(POM).docs),/3 MB/);
+  const large=form(POU),pdf=new Uint8Array(MAX_FILE);pdf.set([37,80,68,70,45]);
+  for(const doc of requirements(POU).docs.filter(d=>d.id!=="pasFoto").slice(0,Math.floor(MAX_TOTAL/MAX_FILE)+1))large.set(doc.id,new File([pdf],"large.pdf",{type:"application/pdf"}));
+  await assert.rejects(validatedFiles(large,requirements(POU).docs),/20 MB/);
 });

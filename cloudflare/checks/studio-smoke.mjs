@@ -17,14 +17,24 @@ const objects=new Map();
 const mediaStore={async put(key,bytes){objects.set(key,new Uint8Array(bytes));return {size:bytes.length}},async get(key){const bytes=objects.get(key);return bytes?{size:bytes.length,body:bytes}:null},async head(key){const bytes=objects.get(key);return bytes?{size:bytes.length}:null}};
 const testPNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
 const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true", CMS_WRITES_ENABLED:"true",CMS_MEDIA:mediaStore,ASSETS:{fetch:()=>new Response("Not found",{status:404})}};
-let origin;
+let origin,registrationEnv;
 const server=createServer(async(req,res)=>{
  try{
   const parts=[];for await(const b of req)parts.push(b);
   const url=new URL(req.url,origin);
   const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==="POST"?{body:Buffer.concat(parts)}:{})});
   const scoped=url.pathname==="/admin/cms"?{...env,CMS_CURRENT_USER:{role:"super_admin",email:"test@example.test"}}:env;
-  const out=url.pathname.startsWith("/admin")?await cmsAdmin(request,scoped,"test@example.test",url):await builderPublic.fetch(request,env);
+  let out;
+  if(url.pathname==="/api/registrations"&&registrationEnv){
+    const originalFetch=globalThis.fetch;
+    try{
+      // Local fixture only: the actual body arrives through the browser's HTTP request.
+      globalThis.fetch=(url,options)=>String(url)==="https://challenges.cloudflare.com/turnstile/v0/siteverify"
+        ?Promise.resolve(new Response(JSON.stringify({success:true,hostname:"registration.test",action:"registration"}))):originalFetch(url,options);
+      const h=new Headers(req.headers);h.set("Origin","https://registration.test");
+      out=await registrationWorker.fetch(new Request("https://registration.test/api/registrations",{method:"POST",headers:h,body:Buffer.concat(parts)}),registrationEnv);
+    }finally{globalThis.fetch=originalFetch}
+  }else out=url.pathname.startsWith("/admin")?await cmsAdmin(request,scoped,"test@example.test",url):await builderPublic.fetch(request,env);
   const headers=Object.fromEntries(out.headers);
   // The registration Worker applies this before returning CMS HTML.
   if(headers["content-type"]?.includes("text/html"))headers["referrer-policy"]="same-origin";
@@ -424,18 +434,30 @@ try{
  await sidebar.waitFor();
  await sidebar.getByRole("link",{name:"Dashboard",exact:true}).click();
  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
- // Exercise the actual registration Worker markup and script with a closed,
- // synthetic guard, including a preselected deep link and program switching.
+ // Exercise the real registration Worker with a fresh private SQLite/R2 fixture.
+ db.exec(readFileSync(new URL("../registration/migrations/0001_registration.sql",import.meta.url),"utf8"));
+ const privateFiles=new Map();
+ registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,FILES:{
+   async put(key,stream){privateFiles.set(key,new Uint8Array(await new Response(stream).arrayBuffer()));},
+   async delete(keys){for(const k of keys)privateFiles.delete(k);}
+ },REGISTRATION_ENABLED:"true",TURNSTILE_SECRET_KEY:"fixture",TURNSTILE_SITE_KEY:"fixture",ACCESS_ISSUER:"https://fixture.invalid",ACCESS_AUD:"fixture",ADMIN_EMAILS:"test@example.test"};
  await page.route(origin+"/registration-fixture**", async route=>{
    const query=new URL(route.request().url()).search;
-   const out=await registrationWorker.fetch(new Request("https://registration.test/pendaftaran"+query),{
-      PUBLIC_HOST:"registration.test",DB:{prepare:()=>({bind:()=>({first:async()=>({paused:1,bytes:0,daily:0,monthly:0})})})}
-   });
+   db.exec("UPDATE registration_guard SET manual_pause="+(new URLSearchParams(query).get("fixtureOpen")==="1"?0:1));
+   const out=await registrationWorker.fetch(new Request("https://registration.test/pendaftaran"+query),registrationEnv);
    await route.fulfill({status:out.status,headers:Object.fromEntries(out.headers),body:await out.text()});
  });
+ // Only the browser fixture receives a synthetic verification script and response.
+ // No production data, network verification, or live R2 objects are touched.
+ await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js",route=>route.fulfill({
+   status:200,contentType:"application/javascript",
+   body:'(()=>{const add=()=>{const field=document.createElement("input");field.type="hidden";field.name="cf-turnstile-response";field.value="fixture-token";document.querySelector(".cf-turnstile").appendChild(field)};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",add);else add();window.turnstile={reset(){}}})();'
+ }));
  const programName=code=>"Pengawas Operasional "+({POP:"Pertama",POM:"Madya",POU:"Utama"}[code])+" ("+code+")";
+ const fileCount={POP:17,POM:18,POU:16};
  await page.goto(origin+"/registration-fixture?program="+encodeURIComponent(programName("POP")));
  const program=page.getByRole("combobox",{name:"Skema dan program"});
+ const upload=page.locator(".upload-panel:visible");
  for(const code of ["POP","POM","POU"]){
    await program.selectOption(programName(code));
    const panel=page.locator(".requirement-panel:visible");
@@ -443,11 +465,53 @@ try{
    assert.ok(await panel.getByRole("heading",{name:"Persyaratan pendaftaran dan portofolio "+code,exact:true}).isVisible());
    assert.equal(await panel.locator(".portfolio-list li").count(),8);
    assert.equal(await panel.getByText("Jika bekerja di bidang smelter/industri",{exact:false}).count(),code==="POP"?1:0);
+   assert.equal(await upload.count(),1);
+   assert.equal(await upload.locator('input[type="file"]').count(),fileCount[code]);
+   assert.equal(await upload.locator('input[name^="br"]').count(),8);
+   assert.equal(await upload.locator('input[name="sertifikatKompetensi"]').count(),code==="POP"?0:1);
+   assert.equal(await upload.locator('input[name="skJabatan"]').count(),code==="POU"?0:1);
+   assert.equal(await upload.locator('input[name="ijazah"]').count(),code==="POU"?0:1);
+   assert.equal(await page.locator("#supervisor-field").isVisible(),code!=="POU");
    assert.ok(await page.locator("input[name=nama]").isDisabled());
    assert.ok(await panel.evaluate(p=>p.getBoundingClientRect().bottom<document.querySelector("#personal").getBoundingClientRect().top));
  }
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Registration mobile overflow");
- console.log("Secure registration: pre-form POP/POM/POU, dynamic portfolio and closed guard passed");
+ await page.goto(origin+"/registration-fixture?fixtureOpen=1&program="+encodeURIComponent(programName("POP")));
+ const pdf={name:"fixture.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-")};
+ const jpg={name:"fixture.jpg",mimeType:"image/jpeg",buffer:Buffer.from([255,216,255,0])};
+ assert.ok(await page.locator("input[name=nama]").isEnabled());
+ await upload.locator('input[name="br01"]').setInputFiles(pdf);
+ assert.match(await page.locator("#upload-progress").textContent(),/1 \/ 17 berkas/);
+ await program.selectOption(programName("POM"));
+ assert.match(await page.locator("#upload-progress").textContent(),/0 \/ 18 berkas/);
+ assert.match(await upload.locator('input[name="sertifikatKompetensi"]').locator("..").textContent(),/POP.*masih aktif/);
+ await program.selectOption(programName("POP"));
+ assert.equal(await upload.locator('input[name="br01"]').evaluate(input=>input.files.length),0);
+ await program.selectOption(programName("POU"));
+ assert.match(await page.locator("#upload-progress").textContent(),/0 \/ 16 berkas/);
+ assert.match(await upload.locator('input[name="sertifikatKompetensi"]').locator("..").textContent(),/POM.*masih aktif/);
+ assert.ok(await page.locator('input[name="jumlahBawahan"]').isDisabled());
+ assert.equal(await page.locator('.upload-panel[hidden] input:not([disabled])').count(),0);
+ // Actual browser form submission with synthetic identity/files, via the Worker API.
+ for(const [name,value] of Object.entries({nama:"Peserta Fixture",nik:"0000000000000000",tempatLahir:"Kota Uji",tanggalLahir:"1999-01-01",email:"fixture@example.test",nomorWa:"081234567890"})){
+   await page.locator('input[name="'+name+'"]').fill(value);
+ }
+ for(const input of await upload.locator('input[type="file"]').all()){
+   await input.setInputFiles(await input.getAttribute("name")==="pasFoto"?jpg:pdf);
+ }
+ assert.match(await page.locator("#upload-progress").textContent(),/16 \/ 16 berkas/);
+ await page.locator('input[name="consent"]').check();
+ await page.getByRole("button",{name:"Kirim Pendaftaran"}).click();
+ await page.getByText("Pendaftaran berhasil. Simpan nomor pendaftaran:",{exact:false}).waitFor();
+ const submitted=db.prepare("SELECT id,program,status,jumlah_bawahan,reserved_objects FROM registrations").get();
+ assert.equal(submitted.program,programName("POU"));
+ assert.equal(submitted.status,"submitted");
+ assert.equal(submitted.jumlah_bawahan,0);
+ assert.equal(submitted.reserved_objects,16);
+ assert.equal(privateFiles.size,16);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files WHERE registration_id=?").get(submitted.id).n,16);
+ assert.ok(db.prepare("SELECT label FROM registration_files WHERE registration_id=? AND kind='br08'").get(submitted.id).label.includes("perencanaan standarisasi"));
+ console.log("Secure registration: POP/POM/POU upload fields, switching/clearing files, closed guard, mobile, and synthetic POU browser submission to private D1/R2 passed");
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");

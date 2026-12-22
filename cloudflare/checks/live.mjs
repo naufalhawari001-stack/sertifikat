@@ -29,6 +29,7 @@ for(const path of media){
 }
 console.log("Checked",urls.length,"production pages and",media.size,"media URLs",failures);
 const browser=await chromium.launch({channel:"chrome",headless:true});
+let verifySecureUploads=false;
 try{
  for(const host of [base,preview]){
    const page=await browser.newPage();
@@ -48,7 +49,15 @@ try{
        const state=await (await get(base+"/_ss/registration-status")).json();
        const status=page.locator("main [role=status]").first();
        const label=state.open?"Pendaftaran dibuka":"Pendaftaran sedang ditutup";
-       await page.getByText(label,{exact:false}).first().waitFor({timeout:12000}).catch(()=>failures.push("status not rendered"));
+       const registrationStatus=page.getByText(label,{exact:false}).first();
+       try{await registrationStatus.waitFor({timeout:15000})}
+       catch{
+         // The static HTML and its Next.js chunks can propagate at different times
+         // immediately after a release. Require the real hydrated status after one reload.
+         console.log("Registration status not hydrated on first load; verifying once more");
+         await page.reload({waitUntil:"domcontentloaded"});
+         await registrationStatus.waitFor({timeout:20000});
+       }
        console.log("Public status",await status.textContent({timeout:3000}).catch(()=>"missing"));
        const program=page.getByRole("combobox",{name:"Skema dan program"});
        await program.selectOption({label:"Pengawas Operasional Pertama (POP)"});
@@ -66,6 +75,13 @@ try{
            await panel.getByRole("heading",{name:"Persyaratan pendaftaran dan portofolio "+code,exact:true}).waitFor();
            assert.ok((await panel.textContent()).includes(expected),code+" eligibility missing");
            assert.equal(await panel.locator("li").filter({hasText:/BR-0[1-8]/}).count(),8);
+           const uploadCount=await panel.getAttribute("data-upload-count");
+           if(uploadCount!==null){
+             verifySecureUploads=true;
+             assert.equal(Number(uploadCount),{POP:17,POM:18,POU:16}[code]);
+             assert.match(await panel.textContent(),new RegExp(uploadCount+" berkas wajib"));
+           }
+
            assert.equal(await panel.getByText("Jika bekerja di bidang smelter/industri",{exact:false}).count(),code==="POP"?1:0);
            assert.ok(await panel.evaluate((p)=>!!(p.compareDocumentPosition(p.closest("form").querySelector("button[type=submit]"))&Node.DOCUMENT_POSITION_FOLLOWING)));
          }
@@ -78,6 +94,30 @@ try{
    }
    console.log(host,"scripts",scripts.size,"public.js",Array.from(scripts).filter(x=>x.endsWith("/public.js")));
    await page.close();
+ }
+ if(verifySecureUploads){
+   const page=await browser.newPage({viewport:{width:390,height:844}});
+   try{
+     const health=await (await get(admin+"/health")).json();
+     const programs=[["POP","Pengawas Operasional Pertama (POP)",17],["POM","Pengawas Operasional Madya (POM)",18],["POU","Pengawas Operasional Utama (POU)",16]];
+     await page.goto(admin+"/pendaftaran?program="+encodeURIComponent(programs[0][1]),{waitUntil:"domcontentloaded"});
+     const select=page.getByRole("combobox",{name:"Skema dan program"});
+     for(const [code,program,count] of programs){
+       await select.selectOption(program);
+       const upload=page.locator(".upload-panel:visible");
+       assert.equal(await upload.count(),1);
+       assert.equal(await upload.locator('input[type="file"]').count(),count);
+       assert.equal(await upload.locator('input[name^="br"]').count(),8);
+       assert.equal(await upload.locator('input[name="sertifikatKompetensi"]').count(),code==="POP"?0:1);
+       assert.equal(await upload.locator('input[name="ijazah"]').count(),code==="POU"?0:1);
+       assert.equal(await upload.locator('input[name="skJabatan"]').count(),code==="POU"?0:1);
+       assert.equal(await page.locator('input[name="nama"]').isEnabled(),health.registrationOpen);
+       assert.equal(await page.locator("#supervisor-field").isVisible(),code!=="POU");
+       assert.equal(await page.locator('.upload-panel[hidden] input:not([disabled])').count(),0);
+     }
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Secure registration mobile overflow");
+     console.log("Canonical secure registration upload schemas: POP 17, POM 18, POU 16; BR-01–BR-08 and production guard verified without submission");
+   }finally{await page.close()}
  }
 }finally{await browser.close()}
 assert.ok(media.size>0);

@@ -111,3 +111,30 @@ export function getProgramRequirements(course: string): ProgramRequirements | un
 }
 
 export const portfolioCode = (index: number) => "BR-" + String(index + 1).padStart(2, "0");
+
+// Satu sumber kebenaran untuk kolom unggah, daftar persiapan dan validasi API.
+export type UploadDocument = { id: string; label: string };
+export type UploadRequirements = {
+  basic: UploadDocument[];
+  evidence: UploadDocument[];
+  requiresSubordinates: boolean;
+};
+export function getUploadRequirements(course: string): UploadRequirements | undefined {
+  if (!trainingSchemes.some(s => s.courses.includes(course))) return undefined;
+  const req = getProgramRequirements(course);
+  if (!req) return { basic: basicDocuments, evidence: [], requiresSubordinates: true };
+  const basic: UploadDocument[] = basicDocuments
+    .filter(d => req.code !== "POU" || (d.id !== "ijazah" && d.id !== "skJabatan"))
+    .map(d => d.id === "ekTP" ? { ...d, label: "Fotokopi E-KTP / SIM / paspor (salah satu)" }
+      : d.id === "ijazah" ? { ...d, label: req.code === "POP" ? "Ijazah terakhir sesuai jalur pendidikan dan pengalaman POP" : "Ijazah terakhir sebagai bukti pendidikan" } : d);
+  if (req.code !== "POP") {
+    basic.unshift({ id: "sertifikatKompetensi", label: req.code === "POM"
+      ? "Sertifikat Kompetensi Pengawas Operasional Pertama (POP) yang masih aktif"
+      : "Sertifikat Kompetensi Pengawas Operasional Madya (POM) yang masih aktif" });
+  }
+  return {
+    basic,
+    evidence: req.evidence.map((label, i) => ({ id: "br" + String(i + 1).padStart(2, "0"), label: portfolioCode(i) + " — " + label })),
+    requiresSubordinates: req.code !== "POU",
+  };
+}

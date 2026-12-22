@@ -1,4 +1,4 @@
-import { trainingSchemes, basicDocuments, relevantEvidence } from "../../lib/training-registration.ts";
+import { trainingSchemes, basicDocuments, relevantEvidence, getUploadRequirements } from "../../lib/training-registration.ts";
 export const POP = "Pengawas Operasional Pertama (POP)";
 export const MAX_FILE = 3 * 1024 * 1024;
 export const MAX_TOTAL = 20 * 1024 * 1024;
@@ -6,14 +6,19 @@ export const MAX_BODY = MAX_TOTAL + 128 * 1024;
 export { trainingSchemes, basicDocuments, relevantEvidence };
 export function requirements(program) {
   const scheme = trainingSchemes.find(s => s.courses.includes(program));
-  return scheme ? {scheme:scheme.name,docs:program===POP?[...basicDocuments,...relevantEvidence]:basicDocuments} : null;
+  const upload=getUploadRequirements(program);
+  return scheme && upload ? {scheme:scheme.name,docs:[...upload.basic,...upload.evidence],requiresSubordinates:upload.requiresSubordinates} : null;
 }
 export function identity(form) {
   const val=(k,max)=>{const items=form.getAll(k);if(items.length!==1||typeof items[0]!=="string")throw Error("Data tidak lengkap.");const s=items[0].trim();if(!s||s.length>max)throw Error("Periksa data identitas.");return s;};
-  const p={program:val("program",100),nama:val("nama",150),nik:val("nik",16),tempatLahir:val("tempatLahir",100),tanggalLahir:val("tanggalLahir",10),email:val("email",254),nomorWa:val("nomorWa",16),jumlahBawahan:Number(val("jumlahBawahan",7))};
+  const p={program:val("program",100),nama:val("nama",150),nik:val("nik",16),tempatLahir:val("tempatLahir",100),tanggalLahir:val("tanggalLahir",10),email:val("email",254),nomorWa:val("nomorWa",16),jumlahBawahan:0};
   const req=requirements(p.program);
+  if(!req)throw Error("Program pendaftaran tidak valid.");
+  // POU tidak mewajibkan SK jabatan atau jumlah bawahan. Simpan 0 bila tidak diisi, tanpa mengubah data lama.
+  const jumlah=(!req.requiresSubordinates&&form.getAll("jumlahBawahan").length===0)?0:Number(val("jumlahBawahan",7));
+  p.jumlahBawahan=jumlah;
   const date=new Date(p.tanggalLahir+"T00:00:00Z");
-  if(!req||!/^\d{16}$/.test(p.nik)||!/^\d{4}-\d{2}-\d{2}$/.test(p.tanggalLahir)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==p.tanggalLahir||date.getTime()>Date.now()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)||!/^\+?\d{8,15}$/.test(p.nomorWa)||!Number.isInteger(p.jumlahBawahan)||p.jumlahBawahan<1||p.jumlahBawahan>1000000||form.getAll("consent").length!==1||form.get("consent")!=="yes")throw Error("Periksa kembali identitas dan persetujuan.");
+  if(!req||!/^\d{16}$/.test(p.nik)||!/^\d{4}-\d{2}-\d{2}$/.test(p.tanggalLahir)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==p.tanggalLahir||date.getTime()>Date.now()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)||!/^\+?\d{8,15}$/.test(p.nomorWa)||!Number.isInteger(p.jumlahBawahan)||p.jumlahBawahan<(req.requiresSubordinates?1:0)||p.jumlahBawahan>1000000||form.getAll("consent").length!==1||form.get("consent")!=="yes")throw Error("Periksa kembali identitas dan persetujuan.");
   return {...p,...req};
 }
 export function validSignature(bytes,mime,kind) {
@@ -25,10 +30,10 @@ export async function validatedFiles(form,docs) {
   for(const [key,value] of form.entries())if(typeof value!=="string"&&!accepted.has(key))throw Error("Berkas tidak dikenali.");
   for(const doc of docs){
     const values=form.getAll(doc.id),f=values[0];
-    if(values.length!==1||typeof f==="string"||!f||f.size<1||f.size>MAX_FILE)throw Error("Berkas wajib lengkap dan maksimal 3 MB per dokumen.");
+    if(values.length!==1||typeof f==="string"||!f||f.size<1||f.size>MAX_FILE)throw Error("Berkas wajib belum lengkap atau melebihi 3 MB: "+doc.label+".");
     total+=f.size;if(total>MAX_TOTAL)throw Error("Total berkas maksimal 20 MB.");
     const prefix=new Uint8Array(await f.slice(0,8).arrayBuffer());
-    if(!validSignature(prefix,f.type,doc.id))throw Error("Format berkas tidak sesuai.");
+    if(!validSignature(prefix,f.type,doc.id))throw Error("Format berkas tidak sesuai: "+doc.label+".");
     files.push({...doc,file:f,mime:f.type,size:f.size});
   }
   return {total,files};
