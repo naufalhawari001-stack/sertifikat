@@ -85,6 +85,14 @@ try{
            assert.equal(await panel.getByText("Jika bekerja di bidang smelter/industri",{exact:false}).count(),code==="POP"?1:0);
            assert.ok(await panel.evaluate((p)=>!!(p.compareDocumentPosition(p.closest("form").querySelector("button[type=submit]"))&Node.DOCUMENT_POSITION_FOLLOWING)));
          }
+         if(verifySecureUploads){
+           await program.selectOption({label:"Ahli K3 Umum"});
+           const panel=page.locator("[data-registration-requirements]");
+           await panel.getByRole("heading",{name:"Persyaratan peserta Ahli K3 Umum",exact:true}).waitFor();
+           assert.equal(await panel.locator("ol li").count(),7);
+           assert.match(await panel.textContent(),/Surat sehat/);
+           assert.match(await panel.textContent(),/utusan perusahaan/);
+         }
          await page.setViewportSize({width:390,height:844});
          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Registration mobile overflow");
          console.log("All three canonical registration requirement lists and logo verified");
@@ -116,7 +124,19 @@ try{
        assert.equal(await page.locator('.upload-panel[hidden] input:not([disabled])').count(),0);
      }
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Secure registration mobile overflow");
-     console.log("Canonical secure registration upload schemas: POP 17, POM 18, POU 16; BR-01–BR-08 and production guard verified without submission");
+     await select.selectOption("Ahli K3 Umum");
+     const k3=page.locator(".upload-panel:visible");
+     assert.equal(await page.locator(".requirement-panel:visible ol li").count(),7);
+     assert.equal(await k3.locator('input[type="file"]:not([disabled])').count(),5);
+     assert.ok(await k3.locator('input[name="suratSehat"]').isVisible());
+     assert.ok(await page.locator("#company-choice").isVisible());
+     assert.ok(!(await k3.locator('input[name="suratKerja"]').isVisible()));
+     if(health.registrationOpen){
+       await page.locator("#company-choice").selectOption("yes");
+       assert.equal(await k3.locator('input[type="file"]:not([disabled])').count(),6);
+       assert.ok(await k3.locator('input[name="suratKerja"]').isVisible());
+     }
+     console.log("Canonical secure registration upload schemas: POP 17, POM 18, POU 16; K3 5/6; BR-01–BR-08 and production guard verified without submission");
    }finally{await page.close()}
  }
 }finally{await browser.close()}

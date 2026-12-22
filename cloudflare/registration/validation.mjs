@@ -4,17 +4,23 @@ export const MAX_FILE = 3 * 1024 * 1024;
 export const MAX_TOTAL = 20 * 1024 * 1024;
 export const MAX_BODY = MAX_TOTAL + 128 * 1024;
 export { trainingSchemes, basicDocuments, relevantEvidence };
-export function requirements(program) {
+export function requirements(program,company=false) {
   const scheme = trainingSchemes.find(s => s.courses.includes(program));
   const upload=getUploadRequirements(program);
-  return scheme && upload ? {scheme:scheme.name,docs:[...upload.basic,...upload.evidence],requiresSubordinates:upload.requiresSubordinates} : null;
+  return scheme && upload ? {scheme:scheme.name,docs:[...upload.basic.filter(d=>!d.companyOnly||company),...upload.evidence],requiresSubordinates:upload.requiresSubordinates,requiresCompanyChoice:!!upload.requiresCompanyChoice} : null;
 }
 export function identity(form) {
   const val=(k,max)=>{const items=form.getAll(k);if(items.length!==1||typeof items[0]!=="string")throw Error("Data tidak lengkap.");const s=items[0].trim();if(!s||s.length>max)throw Error("Periksa data identitas.");return s;};
   const p={program:val("program",100),nama:val("nama",150),nik:val("nik",16),tempatLahir:val("tempatLahir",100),tanggalLahir:val("tanggalLahir",10),email:val("email",254),nomorWa:val("nomorWa",16),jumlahBawahan:0};
-  const req=requirements(p.program);
+  let req=requirements(p.program);
   if(!req)throw Error("Program pendaftaran tidak valid.");
-  // POU tidak mewajibkan SK jabatan atau jumlah bawahan. Simpan 0 bila tidak diisi, tanpa mengubah data lama.
+  if(req.requiresCompanyChoice){
+    const category=val("utusanPerusahaan",3);
+    if(category!=="yes"&&category!=="no")throw Error("Pilih kategori peserta Ahli K3 Umum.");
+    if(val("k3Eligibility",3)!=="yes")throw Error("Konfirmasi persyaratan pendidikan dan kemampuan komputer.");
+    req=requirements(p.program,category==="yes");
+  }
+  // POU dan Ahli K3 Umum tidak mewajibkan SK jabatan atau jumlah bawahan. Simpan 0 bila tidak diisi, tanpa mengubah data lama.
   const jumlah=(!req.requiresSubordinates&&form.getAll("jumlahBawahan").length===0)?0:Number(val("jumlahBawahan",7));
   p.jumlahBawahan=jumlah;
   const date=new Date(p.tanggalLahir+"T00:00:00Z");

@@ -512,6 +512,42 @@ try{
  assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files WHERE registration_id=?").get(submitted.id).n,16);
  assert.ok(db.prepare("SELECT label FROM registration_files WHERE registration_id=? AND kind='br08'").get(submitted.id).label.includes("perencanaan standarisasi"));
  console.log("Secure registration: POP/POM/POU upload fields, switching/clearing files, closed guard, mobile, and synthetic POU browser submission to private D1/R2 passed");
+ // Verify K3's optional letter behaves according to category, with an actual
+ // independent-participant submission through the same local Worker.
+ await page.goto(origin+"/registration-fixture?fixtureOpen=1&program="+encodeURIComponent("Ahli K3 Umum"));
+ assert.equal(await page.locator(".requirement-panel:visible ol li").count(),7);
+ const category=page.locator("#company-choice");
+ assert.ok(await category.isVisible());
+ assert.ok(await page.locator('button[id="submit"]').isDisabled());
+ await category.selectOption("yes");
+ assert.equal(await upload.locator('input[type="file"]:not([disabled])').count(),6);
+ assert.ok(await upload.locator('input[name="suratKerja"]').isVisible());
+ await upload.locator('input[name="suratKerja"]').setInputFiles(pdf);
+ await category.selectOption("no");
+ assert.equal(await upload.locator('input[type="file"]:not([disabled])').count(),5);
+ assert.ok(!(await upload.locator('input[name="suratKerja"]').isVisible()));
+ assert.equal(await upload.locator('input[name="suratKerja"]').evaluate(input=>input.files.length),0);
+ assert.ok(await upload.locator('input[name="suratSehat"]').isVisible());
+ assert.ok(!(await page.locator("#supervisor-field").isVisible()));
+ assert.equal(await upload.locator('input[name^="br"]').count(),0);
+ for(const [name,value] of Object.entries({nama:"Peserta K3 Fixture",nik:"0000000000000000",tempatLahir:"Kota Uji",tanggalLahir:"1999-01-01",email:"fixture-k3@example.test",nomorWa:"081234567890"})){
+   await page.locator('input[name="'+name+'"]').fill(value);
+ }
+ for(const input of await upload.locator('input[type="file"]:not([disabled])').all()){
+   await input.setInputFiles(await input.getAttribute("name")==="pasFoto"?jpg:pdf);
+ }
+ assert.match(await page.locator("#upload-progress").textContent(),/5 \/ 5 berkas/);
+ await page.locator('input[name="k3Eligibility"]').check();
+ await page.locator('input[name="consent"]').check();
+ await page.getByRole("button",{name:"Kirim Pendaftaran"}).click();
+ await page.getByText("Pendaftaran berhasil. Simpan nomor pendaftaran:",{exact:false}).waitFor();
+ const k3Row=db.prepare("SELECT id,status,reserved_objects FROM registrations WHERE program='Ahli K3 Umum'").get();
+ assert.equal(k3Row.status,"submitted");assert.equal(k3Row.reserved_objects,5);
+ assert.equal(privateFiles.size,21);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files WHERE registration_id=? AND kind='suratKerja'").get(k3Row.id).n,0);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files WHERE registration_id=? AND kind='suratSehat'").get(k3Row.id).n,1);
+ console.log("K3 browser: category-dependent letter, diploma/health letter/ID/CV/photo, and independent-participant submission passed");
+
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");

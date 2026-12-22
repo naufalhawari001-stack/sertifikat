@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { basicDocuments, getProgramRequirements, getUploadRequirements, portfolioCode, trainingSchemes } from "~/lib/training-registration";
+import { basicDocuments, getProgramRequirements, getUploadRequirements, portfolioCode, trainingSchemes, K3_UMUM, k3ParticipantRequirements } from "~/lib/training-registration";
 
 const registration = "https://solusi-sertifikat-registration.naufalhawari001.workers.dev/pendaftaran";
 const panel = "rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:p-7";
@@ -11,6 +11,7 @@ export default function RegistrationForm({ initialCourse }: { initialCourse: str
   const [status, setStatus] = useState<"checking"|"closed"|"open"|"unknown">("checking");
   const requirements = getProgramRequirements(course);
   const upload = getUploadRequirements(course);
+  const k3 = course === K3_UMUM;
   useEffect(() => {
     const selected = new URLSearchParams(window.location.search).get("program");
     if (selected && trainingSchemes.some(s => s.courses.includes(selected))) setCourse(selected);
@@ -42,7 +43,7 @@ export default function RegistrationForm({ initialCourse }: { initialCourse: str
             {trainingSchemes.map(s=><optgroup key={s.name} label={s.name}>{s.courses.map(c=><option key={c} value={c}>{c}</option>)}</optgroup>)}
           </select>
           {course && (
-            <section data-registration-requirements data-upload-count={upload ? upload.basic.length + upload.evidence.length : undefined} className="mt-6 overflow-hidden rounded-lg border border-slate-200" aria-labelledby="requirements-title">
+            <section data-registration-requirements data-upload-count={upload ? upload.basic.filter(d=>!d.companyOnly).length + upload.evidence.length : undefined} className="mt-6 overflow-hidden rounded-lg border border-slate-200" aria-labelledby="requirements-title">
               <div className="border-b border-slate-200 bg-slate-50 p-5">
                 <h2 id="requirements-title" className="text-lg font-extrabold text-[#222244]">Persyaratan pendaftaran{requirements ? " dan portofolio " + requirements.code : ""}</h2>
                 <p className="mt-1 text-sm text-slate-600">{course}</p>
@@ -62,13 +63,17 @@ export default function RegistrationForm({ initialCourse }: { initialCourse: str
                   </div>
                   {requirements.warning && <p className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">{requirements.warning}</p>}
                   <p className="text-sm text-slate-600">Seluruh dokumen dasar, sertifikat yang dipersyaratkan, dan delapan bukti relevan diunggah di formulir aman sesuai program yang dipilih.</p>
+                </> : k3 ? <>
+                  <h3 className="font-bold text-slate-900">Persyaratan peserta Ahli K3 Umum</h3>
+                  <ol className="list-decimal space-y-2 pl-6 text-sm leading-relaxed text-slate-800">{k3ParticipantRequirements.map(item=><li key={item}>{item}</li>)}</ol>
+                  <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-700">Peserta mandiri menyiapkan 5 berkas wajib. Utusan perusahaan menyiapkan 6 berkas, termasuk surat keterangan kerja.</p>
                 </> : <>
                   <h3 className="font-bold text-slate-900">Dokumen persyaratan dasar</h3>
                   <ul className="list-disc space-y-2 pl-5 text-sm text-slate-800">{basicDocuments.map(d=><li key={d.id}>{d.label}</li>)}</ul>
                 </>}
                 <div className="border-t border-slate-200 pt-4">
                   <h3 className="mb-2 font-semibold text-slate-900">Ketentuan unggah formulir online</h3>
-                  <p className="text-sm leading-relaxed text-slate-600">Siapkan PDF, JPG, atau PNG. Pas foto harus berupa JPG atau PNG. Maksimal 3 MB per berkas dan 20 MB seluruh dokumen. {upload ? "Siapkan "+(upload.basic.length+upload.evidence.length)+" berkas wajib sesuai program." : ""}</p>
+                  <p className="text-sm leading-relaxed text-slate-600">Siapkan PDF, JPG, atau PNG. Pas foto harus berupa JPG atau PNG. Maksimal 3 MB per berkas dan 20 MB seluruh dokumen. {k3 ? "Siapkan 5 berkas wajib (6 untuk utusan perusahaan)." : upload ? "Siapkan "+(upload.basic.length+upload.evidence.length)+" berkas wajib sesuai program." : ""}</p>
                 </div>
               </div>
             </section>

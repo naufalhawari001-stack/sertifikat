@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "./worker.mjs";
-import { getProgramRequirements, getUploadRequirements, programRequirements, portfolioCode } from "../../lib/training-registration.ts";
+import { getProgramRequirements, getUploadRequirements, programRequirements, portfolioCode, K3_UMUM, k3ParticipantRequirements } from "../../lib/training-registration.ts";
 import { requirements, identity, validatedFiles, validSignature, esc, POP, MAX_FILE, MAX_TOTAL } from "./validation.mjs";
 const origin="https://pendaftaran.solusi-sertifikat.com";
 function envFixture(){
@@ -20,16 +20,17 @@ function envFixture(){
   const env={DB,CMS_DB:DB,FILES,PUBLIC_HOST:new URL(origin).hostname,REGISTRATION_ENABLED:"true",TURNSTILE_SECRET_KEY:"test",TURNSTILE_SITE_KEY:"test",ACCESS_ISSUER:"https://testing.cloudflareaccess.com",ACCESS_AUD:"test-aud",ADMIN_EMAILS:"admin@example.test",R2_BUDGET_BYTES:"1048576"};
   return {env,db,objects,fail:()=>{failure=true}};
 }
-function form(program=POP){
+function form(program=POP,company=false){
   const data=new FormData();
   for(const [k,v] of Object.entries({program,nama:"Peserta Uji",nik:"0000000000000000",tempatLahir:"Kota Uji",tanggalLahir:"1999-01-01",email:"peserta@example.test",nomorWa:"081234567890",jumlahBawahan:"2",consent:"yes",requestId:crypto.randomUUID()}))data.set(k,v);
   if(!requirements(program).requiresSubordinates)data.delete("jumlahBawahan");
-  for(const d of requirements(program).docs){const image=d.id==="pasFoto";data.set(d.id,new File([new Uint8Array(image?[255,216,255,0]:[37,80,68,70,45,0])],image?"synthetic.jpg":"synthetic.pdf",{type:image?"image/jpeg":"application/pdf"}));}
+  if(program===K3_UMUM){data.set("utusanPerusahaan",company?"yes":"no");data.set("k3Eligibility","yes");}
+  for(const d of requirements(program,company).docs){const image=d.id==="pasFoto";data.set(d.id,new File([new Uint8Array(image?[255,216,255,0]:[37,80,68,70,45,0])],image?"synthetic.jpg":"synthetic.pdf",{type:image?"image/jpeg":"application/pdf"}));}
   return data;
 }
 const request=(data,headerOrigin=origin)=>new Request(origin+"/api/registrations",{method:"POST",headers:{Origin:headerOrigin,"X-Turnstile-Token":"test-token"},body:data});
 test("validasi persyaratan POP dan non-POP, format berkas, escaping",async()=>{
-  assert.equal(requirements(POP).docs.length,17);assert.equal(requirements("Ahli K3 Umum").docs.length,9);
+  assert.equal(requirements(POP).docs.length,17);assert.equal(requirements("Ahli K3 Umum").docs.length,5);
   assert.equal(identity(form()).nik,"0000000000000000");
   assert.equal((await validatedFiles(form(),requirements(POP).docs)).files.length,17);
   const bad=form();bad.set("nik","123");assert.throws(()=>identity(bad));
@@ -289,8 +290,8 @@ test("upload limits and identity are enforced independently of frontend scheme c
   const bad=form(POM);bad.delete("jumlahBawahan");assert.throws(()=>identity(bad));
   const zero=form(POM);zero.set("jumlahBawahan","0");assert.throws(()=>identity(zero));
   assert.equal(identity(form(POU)).jumlahBawahan,0);
-  // Legacy non-BNSP programs retain their prior upload schema.
-  for(const program of ["Ahli K3 Umum","Petugas P3K"]){
+  // Petugas P3K retains its prior upload schema.
+  for(const program of ["Petugas P3K"]){
     assert.equal(requirements(program).docs.length,9);
     assert.equal((await validatedFiles(form(program),requirements(program).docs)).files.length,9);
   }
@@ -299,4 +300,47 @@ test("upload limits and identity are enforced independently of frontend scheme c
   const large=form(POU),pdf=new Uint8Array(MAX_FILE);pdf.set([37,80,68,70,45]);
   for(const doc of requirements(POU).docs.filter(d=>d.id!=="pasFoto").slice(0,Math.floor(MAX_TOTAL/MAX_FILE)+1))large.set(doc.id,new File([pdf],"large.pdf",{type:"application/pdf"}));
   await assert.rejects(validatedFiles(large,requirements(POU).docs),/20 MB/);
+});
+
+test("Ahli K3 Umum has the seven supplied requirements and conditional company letter validated by the API",async()=>{
+  const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({success:true,hostname:new URL(origin).hostname,action:"registration"}));
+  const {env,db,objects}=envFixture();
+  try{
+    assert.equal(k3ParticipantRequirements.length,7);
+    const basic=getUploadRequirements(K3_UMUM).basic;
+    assert.equal(basic.length,6);
+    assert.equal(requirements(K3_UMUM,false).docs.length,5);
+    assert.equal(requirements(K3_UMUM,true).docs.length,6);
+    assert.equal(basic.find(d=>d.id==="suratKerja").companyOnly,true);
+    assert.ok(basic.some(d=>d.id==="suratSehat"));
+    const closed=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env);
+    const html=await closed.text();
+    const block=html.slice(html.indexOf('<section class="card requirement-panel" data-requirements-program="Ahli K3 Umum">'));
+    for(const requirement of k3ParticipantRequirements)assert.ok(block.includes(esc(requirement)));
+    assert.ok(html.includes('id="company-choice" required'));
+    db.exec("UPDATE registration_guard SET manual_pause=0");
+    const missingChoice=form(K3_UMUM);missingChoice.delete("utusanPerusahaan");assert.throws(()=>identity(missingChoice));
+    const missingConfirm=form(K3_UMUM);missingConfirm.delete("k3Eligibility");assert.throws(()=>identity(missingConfirm));
+    const missingHealth=form(K3_UMUM);missingHealth.delete("suratSehat");
+    assert.equal((await worker.fetch(request(missingHealth),env)).status,400);
+    const missingLetter=form(K3_UMUM,true);missingLetter.delete("suratKerja");
+    assert.equal((await worker.fetch(request(missingLetter),env)).status,400);
+    const extraLetter=form(K3_UMUM,false);extraLetter.set("suratKerja",extraLetter.get("ijazah"));
+    assert.equal((await worker.fetch(request(extraLetter),env)).status,400);
+    assert.equal(objects.size,0);
+    for(const company of [false,true]){
+      const data=form(K3_UMUM,company);
+      assert.equal(identity(data).docs.length,company?6:5);
+      assert.equal(identity(data).jumlahBawahan,0);
+      const response=await worker.fetch(request(data),env);assert.equal(response.status,201,await response.clone().text());
+      const {reference}=await response.json();
+      const files=db.prepare("SELECT kind,label FROM registration_files WHERE registration_id=? ORDER BY kind").all(reference);
+      assert.equal(files.length,company?6:5);
+      assert.equal(files.some(d=>d.kind==="suratKerja"),company);
+      assert.ok(files.some(d=>d.kind==="suratSehat"));
+      assert.equal(files.some(d=>d.kind==="skJabatan"||d.kind==="paklaring"||d.kind==="jobDescription"||d.kind==="strukturOrganisasi"||d.kind.startsWith("br")),false);
+    }
+    assert.equal(objects.size,11);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,2);
+  }finally{globalThis.fetch=old;db.close();}
 });
