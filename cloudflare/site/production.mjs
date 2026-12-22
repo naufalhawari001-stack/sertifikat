@@ -49,7 +49,9 @@ export default {async fetch(request,env){
   // Do not rewrite React-managed footer HTML before hydration.
   if(!staging&&request.method==="GET"&&r.ok&&r.headers.get("Content-Type")?.includes("text/html")&&typeof HTMLRewriter!=="undefined"){
     result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
-    return new HTMLRewriter().on("head",{element(e){e.append('<link rel="stylesheet" href="/_ss/footer-stats.css"><script defer src="/_ss/footer-stats.js"></script>',{html:true})}}).transform(result);
+    // CMS-rendered pages allow inline styles, not external stylesheets. Keep their CSP intact.
+    const style=result.headers.has("Content-Security-Policy")?'<style>'+FOOTER_CSS+'</style>':'<link rel="stylesheet" href="/_ss/footer-stats.css">';
+    return new HTMLRewriter().on("head",{element(e){e.append(style+'<script defer src="/_ss/footer-stats.js"></script>',{html:true})}}).transform(result);
   }
   return result;
 }};
