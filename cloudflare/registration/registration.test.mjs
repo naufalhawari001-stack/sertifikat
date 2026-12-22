@@ -533,3 +533,55 @@ test("client example uploads are isolated, authorized, draft-only until publicat
  assert.equal(media.size,2); // retained privately; no participant storage touched
  assert.equal(objects.size,0);db.close();
 });
+
+test("registration media picker reuses published CMS and example media across programs without copies; private and withdrawn assets stay private",async()=>{
+ const {env,db,objects}=envFixture(),media=new Map(),png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
+ env.CMS_MEDIA={async put(key,bytes){media.set(key,bytes);return {size:bytes.length}},async get(key){const bytes=media.get(key);return bytes?{body:bytes,size:bytes.length}:null},async head(key){const bytes=media.get(key);return bytes?{size:bytes.length}:null}};
+ const {exampleAdmin,examplePublicUrl,examplePreviewUrl}=await import("./example-media.mjs"),{registrationEditor}=await import("./editor.mjs"),{defaultContent,loadContent}=await import("./content.mjs"),{rolePermissions}=await import("../cms/rbac.mjs");
+ const user={role:"administrator",permissions:rolePermissions("administrator"),email:"client@example.test"},limited={role:"administrator",permissions:new Set(["registration.read","registration.write"]),email:"limited@example.test"},reader={role:"administrator",permissions:new Set(["registration.read"]),email:"reader@example.test"};
+ const publicId=crypto.randomUUID(),privId=crypto.randomUUID(),publicRef="cms-"+publicId+".png",privRef="cms-"+privId+".png",oldRef="legacy-existing-image.png";
+ const insert=db.prepare("INSERT INTO cms_builder_media(id,ext,mime,bytes,label,state,created_at,day) VALUES(?,'png','image/png',?,?,?,1,'2026-12-22')");
+ insert.run(publicId,png.length,"Contoh KTP publik","published");insert.run(privId,png.length,"Gambar privat","ready");
+ media.set("builder/"+publicId+".png",png);media.set("builder/"+privId+".png",png);
+ db.prepare("INSERT INTO cms_documents(id,type,published_json,draft_json,revision,updated_at) VALUES('published','page','{}',NULL,1,1)").run();
+ db.prepare("INSERT INTO cms_documents(id,type,published_json,draft_json,revision,updated_at) VALUES('draft','page',NULL,'{}',1,1)").run();
+ const legacyAsset=db.prepare("INSERT INTO cms_assets(id,object_key,mime,bytes,sha256,state,created_at) VALUES(?,?,'image/png',?,'fixture','ready',1)");
+ legacyAsset.run("existing-image","legacy/existing-image",png.length);legacyAsset.run("private-image","legacy/private-image",png.length);
+ media.set("legacy/existing-image",png);media.set("legacy/private-image",png);
+ db.prepare("INSERT INTO cms_public_assets(doc_id,asset_id) VALUES('published','existing-image'),('draft','private-image')").run();
+ const exampleUpload=new URL(origin+"/admin/registration-editor/example-upload");
+ const uploaded=await exampleAdmin(new Request(exampleUpload,{method:"POST",headers:{Origin:origin,"Content-Type":"image/png","X-Example-Public":"yes"},body:png}),env,exampleUpload,user);
+ assert.equal(uploaded.status,201);const {ref:exampleRef}=await uploaded.json();
+ const library=new URL(origin+"/admin/registration-editor/example-library");
+ assert.equal((await worker.fetch(new Request(library),env)).status,403);
+ assert.equal((await exampleAdmin(new Request(library),env,library,reader)).status,403);
+ const items=(await (await exampleAdmin(new Request(library),env,library,user)).json()).items;
+ assert.deepEqual(new Set(items.map(i=>i.ref)),new Set([publicRef,oldRef,exampleRef]));
+ const limitedItems=(await (await exampleAdmin(new Request(library),env,library,limited)).json()).items;
+ assert.deepEqual(limitedItems.map(x=>x.ref),[exampleRef]);
+ for(const ref of [publicRef,oldRef,exampleRef]){let url=new URL(origin+examplePreviewUrl(ref));assert.equal((await exampleAdmin(new Request(url),env,url,user)).status,200);}
+ for(const ref of [privRef,"legacy-private-image.png"]){let url=new URL(origin+examplePreviewUrl(ref));assert.equal((await exampleAdmin(new Request(url),env,url,user)).status,404);}
+ const retrieve=ref=>worker.fetch(new Request(origin+examplePublicUrl(ref)),env);
+ assert.equal((await retrieve(publicRef)).status,404);
+ const programForm=(programId,revision,ref,operation="save")=>{
+  const program=defaultContent().programs.find(p=>p.id===programId),data={revision:String(revision),operation,programId:program.id,name:program.name,scheme:program.scheme,active:"1",requiresCompanyChoice:program.requiresCompanyChoice?"1":"",requiresSubordinates:program.requiresSubordinates?"1":"",eligibility:program.eligibility.join("\n"),rowCount:String(program.documents.length)};
+  program.documents.forEach((d,i)=>{for(const [k,v] of Object.entries(d))data["row"+i+"_"+k]=typeof v==="boolean"?(v?"1":""):v;if(d.id==="ekTP")data["row"+i+"_exampleImage"]=ref});return data
+ };
+ const edit=async(data,actor=user)=>{const url=new URL(origin+"/admin/registration-editor/programs");return registrationEditor(new Request(url,{method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)}),env,url,actor,()=>new Response("preview"))};
+ assert.equal((await edit(programForm(K3_UMUM,0,privRef))).status,400);
+ assert.equal((await edit(programForm(K3_UMUM,0,publicRef),limited)).status,400);
+ assert.equal((await edit(programForm(K3_UMUM,0,"legacy-private-image.png"))).status,400);
+ const form1=await edit(programForm(K3_UMUM,0,publicRef));assert.equal(form1.status,303,await form1.clone().text());assert.equal((await retrieve(publicRef)).status,404);
+ const form2=await edit(programForm(POP,1,publicRef,"publish"));assert.equal(form2.status,303,await form2.clone().text());
+ let state=await loadContent(env.DB);assert.equal(state.published.programs.filter(p=>p.documents.some(d=>d.exampleImage===publicRef)).length,2);
+ assert.equal((await retrieve(publicRef)).status,200);
+ assert.equal(media.size,5);assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_example_media").get().n,1);
+ assert.equal((await edit(programForm(K3_UMUM,2,oldRef,"publish"))).status,303);
+ assert.equal((await retrieve(oldRef)).status,200);assert.equal((await retrieve(publicRef)).status,200);
+ db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=?").run(publicId);
+ assert.equal((await retrieve(publicRef)).status,404);
+ // A stale reference from a privatized source does not prevent unrelated edits.
+ assert.equal((await edit(programForm(K3_UMUM,3,exampleRef,"publish"))).status,303);
+ assert.equal((await retrieve(exampleRef)).status,200);assert.equal((await retrieve(oldRef)).status,404);
+ assert.equal(media.size,5);assert.equal(objects.size,0);db.close();
+});
