@@ -113,7 +113,7 @@ export async function mediaAdmin(request,env,actor,url,writable){
   if(!row)return fail("Media belum siap.",409);
   const object=await env.CMS_MEDIA.head("builder/"+row.id+"."+row.ext);if(!object||object.size!==row.bytes)return fail("Media belum terverifikasi.",503);
   const res=await db.batch([db.prepare("UPDATE cms_builder_media SET state='published' WHERE id=? AND state='ready' AND "+guard).bind(id),db.prepare("INSERT INTO cms_audit(actor,action,document_id,created_at) SELECT ?,?,?,? WHERE changes()=1").bind(actor,"media-publish",id,now)]);
-  return res[0].meta.changes===1?go():fail("Publikasi ditolak.",409);
+  return res[0].meta.changes===1?(url.searchParams.get("inline")==="1"?Response.json({id,url:"/cms-media/"+id+"."+row.ext,state:"published"},{headers:h}):go()):fail("Publikasi ditolak.",409);
  }
  return fail("Tidak ditemukan.",404);
 }

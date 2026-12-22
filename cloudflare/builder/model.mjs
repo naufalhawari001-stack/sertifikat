@@ -16,7 +16,7 @@ export function safeLink(v){
  try{const u=new URL(s);return u.protocol==="https:"&&!u.username&&!u.password?u.href:""}catch{return ""}
 }
 export const safeColor=(v,fallback)=>/^#[0-9a-f]{6}$/i.test(v||"")?v:fallback;
-export const safeImage=v=>typeof v==="string"&&(v==="/logo-ss-long.png"||v==="/neo.png"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(v)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(v))?v:"";
+export const safeImage=v=>typeof v==="string"&&(v==="/logo-ss-long.png"||v==="/neo.png"||v==="/solusi.jpeg"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(v)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(v))?v:"";
 const link=(f,p)=>({label:str(f.get(p+"label"),80),href:safeLink(f.get(p+"href"))});
 const links=(f,p,n)=>Array.from({length:n},(_,i)=>link(f,p+i+"_")).filter(x=>x.label&&x.href);
 export const defaultSite=()=>({brand:"Solusi Sertifikat",logo:"/logo-ss-long.png",primary:"#172b52",accent:"#0d7490",background:"#ffffff",headerNote:"",footerText:"Kami adalah mitra terpercaya Anda dalam mengurus segala kebutuhan legalitas.",footerLinks:legacyFooter(),menu:legacyMenu(),overrides:defaultOverrides(),tokens:defaultTokens(),symbols:[],homeSlug:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}}});

@@ -184,5 +184,25 @@ test("homepage banner editor publishes only approved references and preserves le
   assert.equal((await post("save",{...fields,revision:"2",hero_title:"Draft private",intent:"draft"})).status,303);assert.equal((await design()).hero.title,"Hero baru");
   assert.equal((await post("save",{...fields,revision:"3",hero_image:"",hero_mobile_image:"",hero_mode:"banner",hero_title:"",hero_text:"",hero_button_label:"",hero_button_href:"",intent:"publish"})).status,303);
   assert.equal((await design()).hero.mode,"banner");assert.equal((await design()).hero.image,"");
+  // Simple editor: default image is visible, media choices are images, and only
+  // hero is published even if a separate global draft is waiting.
+  const simple=await (await get("edit?key=site&section=hero")).text();
+  assert.match(simple,/data-hero-preview="desktop" src="https:\/\/www.solusi-sertifikat.com\/neo.png"/);
+  assert.match(simple,/Ganti gambar/);assert.match(simple,/data-media="\/solusi.jpeg"/);assert.match(simple,/hero-save\?key=site/);
+  const old=await design();
+  db.prepare("UPDATE cms_builder_items SET draft_json=? WHERE key='site'").run(JSON.stringify({...old,brand:"Unpublished brand",footerText:"Unpublished footer"}));
+  const quick={key:"site",revision:"4",hero_image:"/solusi.jpeg",hero_mobile_image:"",hero_mode:"banner",intent:"draft"};
+  assert.equal((await post("hero-save",quick)).status,303);
+  assert.equal((await design()).hero.image,"");
+  assert.equal((await post("hero-save",{...quick,intent:"publish"})).status,409);
+  assert.equal((await post("hero-save",{...quick,revision:"5",intent:"publish",hero_image:"https://evil.test/image.png"})).status,400);
+  db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=?").run(mediaId);
+  assert.equal((await post("hero-save",{...quick,revision:"5",intent:"publish",hero_image:media})).status,409);
+  assert.equal((await post("hero-save",{...quick,revision:"5",intent:"publish"})).status,303);
+  const quickLive=await design();
+  assert.equal(quickLive.hero.image,"/solusi.jpeg");assert.equal(quickLive.brand,old.brand);assert.equal(quickLive.footerText,old.footerText);
+  const pending=JSON.parse(db.prepare("SELECT draft_json FROM cms_builder_items WHERE key='site'").get().draft_json);
+  assert.equal(pending.brand,"Unpublished brand");assert.equal(pending.footerText,"Unpublished footer");assert.equal(pending.hero.image,"/solusi.jpeg");
+
  }finally{db.close()}
 });
