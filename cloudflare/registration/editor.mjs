@@ -3,9 +3,9 @@ import {exampleTypes} from "./guide.mjs";
 import {esc} from "./validation.mjs";
 import {adminShell} from "../cms/shell.mjs";
 import {has} from "../cms/rbac.mjs";
-import {loadContent,validateContent,coreLabels,pageDefaults,exampleRef,parseExampleRef} from "./content.mjs";
+import {loadContent,validateContent,coreLabels,pageDefaults,exampleRef,parseExampleRef,exampleKinds} from "./content.mjs";
 const base="/admin/registration-editor";
-const nav=[["page","Edit halaman pendaftaran"],["programs","Kelola program & persyaratan"],["fields","Kolom formulir"],["email","Pengaturan email & notifikasi"]];
+const nav=[["page","Edit halaman pendaftaran"],["programs","Kelola program & persyaratan"],["examples","Contoh dokumen default"],["fields","Kolom formulir"],["email","Pengaturan email & notifikasi"]];
 const flags=(name,label,checked)=>'<label class="check"><input type="checkbox" name="'+name+'" value="1" '+(checked?"checked":"")+'> '+esc(label)+'</label>';
 const input=(name,label,value,type="text",max=200)=>'<label>'+esc(label)+'<input type="'+type+'" name="'+name+'" value="'+esc(value)+'" maxlength="'+max+'" required></label>';
 const area=(name,label,value,max=600)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="4" maxlength="'+max+'">'+esc(value)+'</textarea></label>';
@@ -27,15 +27,15 @@ const libraryCSS=`
 `;
 const libraryDialog='<dialog class="example-library" data-example-dialog aria-labelledby="example-library-title"><div class="example-library-head"><h2 id="example-library-title">Pilih dari Pustaka Media</h2><button type="button" class="ss-secondary" data-library-close>Tutup</button></div><p>Pilih gambar yang sudah tersedia. Satu gambar bisa digunakan di beberapa program tanpa disalin atau diunggah ulang.</p><div class="example-library-search"><label>Cari gambar<input type="search" data-library-search placeholder="Nama gambar atau program"></label><label>Sumber<select data-library-source><option value="">Semua gambar</option><option value="example">Contoh dokumen</option><option value="cms">Pustaka media terbit</option><option value="legacy">Media arsip migrasi</option></select></label></div><p data-library-status role="status" aria-live="polite"></p><div class="example-library-grid" data-library-grid></div><button type="button" class="ss-secondary" data-library-more hidden>Tampilkan lebih banyak</button><p>Gambar CMS baru yang masih privat tidak ditampilkan. Gambar arsip baru ditampilkan pada formulir setelah draf pendaftaran diterbitkan. <a href="/admin/cms/builder/media" target="_blank" rel="noopener">Buka Pustaka Media</a> untuk menerbitkan gambar yang aman.</p><label class="check"><input type="checkbox" data-library-confirm> Saya memastikan gambar pilihan aman ditampilkan ke publik (fiktif atau disamarkan).</label><div class="example-library-footer"><span data-library-selected>Belum ada gambar dipilih.</span><button type="button" data-library-apply disabled>Gunakan gambar</button></div></dialog>';
 const rowScript=`(()=>{const list=document.querySelector("[data-rows]"),tpl=document.querySelector("template[data-row]");if(!list||!tpl)return;document.querySelector("[data-add]")?.addEventListener("click",()=>{if(list.children.length>=24)return;const clone=tpl.content.cloneNode(true);list.append(clone);renumber()});list.addEventListener("click",e=>{const btn=e.target.closest("[data-remove]");if(btn){btn.closest(".item").remove();renumber()}});function renumber(){Array.from(list.children).forEach((row,i)=>{for(const el of row.querySelectorAll("[data-key]"))el.name="row"+i+"_"+el.dataset.key});document.querySelector("[name=rowCount]").value=list.children.length}renumber()})();`;
-const exampleEditor=d=>{
+const exampleEditor=(d,isDefault=false)=>{
  const ref=exampleRef(d?.exampleImage)?d.exampleImage:"";
  return '<div class="reg-example" data-example-editor><h3>Gambar contoh dokumen (opsional)</h3>'+hidden("exampleImage",ref)+hidden("exampleConfirmed","")+
  '<img class="example-thumb" data-example-thumb '+(ref?'src="'+esc(examplePreviewUrl(ref))+'"':'hidden')+' alt="Pratinjau gambar contoh">'+
- '<p class="example-note" data-example-default'+(ref?' hidden':'')+'>Menggunakan ilustrasi otomatis.</p>'+
+ '<p class="example-note" data-example-default'+(ref?' hidden':'')+'>'+(isDefault?"Menggunakan ilustrasi otomatis.":"Mengikuti contoh default jenis dokumen jika tersedia, atau ilustrasi otomatis.")+'</p>'+
  '<label>Pilih gambar contoh baru<input type="file" data-example-file accept="image/jpeg,image/png,image/webp"></label>'+
  '<p class="example-note">JPG, PNG, WebP. Gambar diperkecil otomatis (maksimal 1 MB tersimpan). Gunakan gambar fiktif atau sudah disamarkan, tanpa NIK, wajah, tanda tangan, nama, alamat atau data pribadi asli.</p>'+
  '<label class="check"><input type="checkbox" data-example-confirm> Saya memastikan gambar ini aman untuk ditampilkan ke publik.</label>'+
- '<div class="example-controls"><button type="button" class="ss-secondary" data-example-upload>Unggah gambar contoh</button><button type="button" class="ss-secondary" data-example-library>Pilih dari Pustaka Media</button><button type="button" class="ss-secondary" data-example-reset>Gunakan ilustrasi bawaan</button></div>'+
+ '<div class="example-controls"><button type="button" class="ss-secondary" data-example-upload>Unggah gambar contoh</button><button type="button" class="ss-secondary" data-example-library>Pilih dari Pustaka Media</button><button type="button" class="ss-secondary" data-example-reset>'+(isDefault?"Gunakan ilustrasi bawaan":"Gunakan contoh default / ilustrasi bawaan")+'</button></div>'+
  '<p class="example-status" data-example-status role="status" aria-live="polite"></p></div>';
 };
 const exampleScript=String.raw`(()=>{
@@ -70,7 +70,7 @@ const exampleScript=String.raw`(()=>{
  list.addEventListener("click",async e=>{
   const button=e.target.closest("[data-example-upload],[data-example-reset],[data-example-library]");if(!button)return;const box=button.closest("[data-example-editor]"),input=box.querySelector("[data-example-file]"),confirm=box.querySelector("[data-example-confirm]");
   if(button.hasAttribute("data-example-library")){if(!loading)openLibrary(box);return}
-  if(button.hasAttribute("data-example-reset")){show(box,"","");input.value="";confirm.checked=false;status(box,"Ilustrasi bawaan dipilih. Simpan draf lalu publikasikan untuk menerapkan.");return}
+  if(button.hasAttribute("data-example-reset")){show(box,"","");input.value="";confirm.checked=false;status(box,"Contoh default / ilustrasi dipilih. Simpan draf lalu publikasikan untuk menerapkan.");return}
   if(!input.files[0]){status(box,"Pilih gambar terlebih dahulu.",true);return}
   if(!confirm.checked){status(box,"Centang konfirmasi bahwa gambar aman dipublikasikan.",true);return}
   const controls=[...box.querySelectorAll("button,input"),button.closest(".item").querySelector("[data-remove]")].filter(el=>el&&el.type!=="hidden");controls.forEach(el=>el.disabled=true);pending++;status(box,"Menyiapkan dan mengunggah gambar…");
@@ -114,6 +114,9 @@ function show(tab,state,user,url,message="",status=200){
    fields+='<section><h2>'+esc(isNew?"Program baru":x.name)+'</h2>'+hidden("programId",x.id)+'<div class="edit-grid">'+input("name","Nama program",x.name,"text",100)+input("scheme","Nama skema",x.scheme,"text",80)+'</div><label>Kode program (opsional)<input name="code" maxlength="20" value="'+esc(x.code)+'"></label>'+flags("active","Tampilkan di halaman pendaftaran",x.active)+area("eligibility","Persyaratan peserta (satu per baris)",x.eligibility.join("\n"),13500)+area("warning","Catatan atau peringatan",x.warning,500)+flags("alternative","Persyaratan berupa pilihan alternatif",x.alternative)+flags("requiresSubordinates","Minta jumlah bawahan",x.requiresSubordinates)+flags("requiresCompanyChoice","Minta kategori peserta/utusan perusahaan",x.requiresCompanyChoice)+'</section><section><h2>Dokumen unggahan</h2><p>Dokumen wajib/opsional dan format berkas berlaku juga pada validasi server. Atur jenis contoh, gambar dan petunjuk unggahan per dokumen. Gunakan kembali gambar contoh atau Pustaka Media terbit tanpa mengunggah ulang. Gambar contoh baru bersifat privat sampai draf diterbitkan.</p>'+rowsMarkup(x.documents,docRow,"+ Tambah dokumen")+'</section>';script=rowScript+exampleScript;
   }
  }
+ if(tab==="examples"){
+  fields='<section><h2>Gambar contoh default per jenis dokumen</h2><p>Pilih satu contoh untuk setiap jenis dokumen. Semua program yang tidak memiliki gambar khusus akan menggunakannya. Gambar khusus program tetap memiliki prioritas.</p><div data-rows>'+exampleTypes.filter(([type])=>type!=="auto").map(([type,label],i)=>'<div class="item"><h2>'+esc(label)+'</h2>'+keyRows(exampleEditor({exampleImage:c.exampleDefaults?.[type]},true)).replace(/data-key="([^"]+)"/g,'data-key="$1" name="row'+i+'_$1"')+'</div>').join("")+'</div></section>';script=exampleScript;
+ }
  if(tab==="fields"){fields='<section><h2>Label identitas standar</h2><p>Kolom pokok identitas dan pemeriksaan keamanan tetap wajib untuk validitas pendaftaran.</p><div class="edit-grid">'+Object.entries(coreLabels).map(([k,label])=>input(k,label,c.labels[k],"text",90)).join("")+'</div></section><section><h2>Kolom tambahan</h2>'+rowsMarkup(c.extra,extraRow,"+ Tambah kolom")+'</section>';script=rowScript}
  if(tab==="email")fields='<section><h2>Email notifikasi admin</h2>'+input("adminEmail","Email penerima (harus terverifikasi di Cloudflare)",c.mail.adminEmail,"email",254)+flags("adminEnabled","Kirim notifikasi saat ada pendaftar",c.mail.adminEnabled)+flags("participantEnabled","Kirim email konfirmasi peserta (jika relay Gmail telah aktif)",c.mail.participantEnabled)+'<p class="muted">Pengaturan tidak mengubah email forwarding domain. Pengiriman peserta menggunakan relay yang dikonfigurasi pengelola. Alamat baru harus diverifikasi sebelum digunakan.</p></section>';
  const editable=tab!=="programs"||selected||isNew;
@@ -123,7 +126,7 @@ function show(tab,state,user,url,message="",status=200){
  const actions=can&&editable?'<div class="edit-actions"><button name="operation" value="save">Simpan draf</button><button name="operation" value="publish" type="submit">Simpan & publikasikan semua draf</button><a class="btn ss-secondary" href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf tersimpan</a></div>':"";
  const statusText=state.revision===state.publishedRevision?"Tidak ada draf yang belum diterbitkan.":"Ada perubahan draf yang belum diterbitkan.";
  const publish=can&&state.revision!==state.publishedRevision?'<form action="'+base+'/publish-all" method="post">'+hidden("revision",state.revision)+'<button>Publikasikan semua draf tersimpan</button></form>':"";
- const body='<div class="reg-edit"><h1>'+esc(title)+'</h1>'+links(tab)+'<p class="draft-status">'+esc(statusText)+' Perubahan draf tidak memengaruhi peserta sampai dipublikasikan.</p>'+(message?'<p class="'+(status>=400?"error":"success")+'" role="status">'+esc(message)+'</p>':"")+(visual?'<div class="reg-visual-layout">':'')+'<form class="reg-editor-form" method="post" action="'+route+'">'+hidden("revision",state.revision)+fields+actions+'</form>'+previewPanel+(visual?'</div>':'')+'<div class="edit-actions">'+publish+'<a href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf</a><a href="/pendaftaran" target="_blank" rel="noopener">Halaman publik</a></div>'+((tab==="programs"&&(selected||isNew))?libraryDialog:"")+'</div>';
+ const body='<div class="reg-edit"><h1>'+esc(title)+'</h1>'+links(tab)+'<p class="draft-status">'+esc(statusText)+' Perubahan draf tidak memengaruhi peserta sampai dipublikasikan.</p>'+(message?'<p class="'+(status>=400?"error":"success")+'" role="status">'+esc(message)+'</p>':"")+(visual?'<div class="reg-visual-layout">':'')+'<form class="reg-editor-form" method="post" action="'+route+'">'+hidden("revision",state.revision)+fields+actions+'</form>'+previewPanel+(visual?'</div>':'')+'<div class="edit-actions">'+publish+'<a href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf</a><a href="/pendaftaran" target="_blank" rel="noopener">Halaman publik</a></div>'+((tab==="examples"||tab==="programs"&&(selected||isNew))?libraryDialog:"")+'</div>';
  return adminShell(body,{title,active:"registration-"+tab,css:css+libraryCSS+liveCSS,script:script+(visual?liveScript:''),preview:visual,status});
 }
 function readRows(form,type,previous=[]){
@@ -146,6 +149,15 @@ export async function registrationEditor(request,env,url,user,renderPreview){
   if(form.get("revision")!==String(state.revision))throw Error("Draf telah diubah oleh pengguna lain. Muat ulang halaman.");
   const c=structuredClone(state.draft),g=k=>String(form.get(k)||""),b=k=>form.get(k)==="1";let selected="";
   if(tab==="page")for(const key of Object.keys(pageDefaults))c.page[key]=g(key);
+  if(tab==="examples"){
+   c.exampleDefaults={...c.exampleDefaults};
+   for(const [i,type] of exampleKinds.entries()){
+    if(!form.has("row"+i+"_exampleImage"))throw Error("Lengkapi pengaturan contoh default.");
+    const ref=g("row"+i+"_exampleImage"),before=c.exampleDefaults[type]||"";
+    if(ref!==before&&parseExampleRef(ref)?.source==="legacy"&&g("row"+i+"_exampleConfirmed")!=="yes")throw Error("Konfirmasi bahwa gambar arsip aman dipublikasikan diperlukan.");
+    if(ref)c.exampleDefaults[type]=ref;else delete c.exampleDefaults[type];
+   }
+  }
   if(tab==="fields"){for(const key of Object.keys(coreLabels))c.labels[key]=g(key);c.extra=readRows(form,"extra")}
   if(tab==="email")c.mail={adminEmail:g("adminEmail"),adminEnabled:b("adminEnabled"),participantEnabled:b("participantEnabled")};
   if(tab==="programs"){
@@ -156,7 +168,7 @@ export async function registrationEditor(request,env,url,user,renderPreview){
   }
   const validated=validateContent(c);await verifyExampleReferences(env,validated,state.draft,user);
   if(g("operation")==="preview"){
-   if(!["page","fields","programs"].includes(tab))return new Response("Pratinjau tidak tersedia.",{status:400});
+   if(!["page","fields","programs","examples"].includes(tab))return new Response("Pratinjau tidak tersedia.",{status:400});
    const requested=selected||g("previewProgram"),program=validated.programs.find(x=>x.id===requested&&x.active)?.id||validated.programs.find(x=>x.active)?.id||"";
    return renderPreview(validated,state.revision,program);
   }

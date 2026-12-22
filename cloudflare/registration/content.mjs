@@ -3,7 +3,7 @@ import {trainingSchemes, programRequirements, getUploadRequirements, K3_UMUM, k3
 export const coreLabels={nama:"Nama lengkap",nik:"NIK",tempatLahir:"Tempat lahir",tanggalLahir:"Tanggal lahir",email:"Email aktif",nomorWa:"Nomor HP/WA aktif",jumlahBawahan:"Jumlah bawahan sesuai SK jabatan"};
 export const pageDefaults={brand:"Solusi Sertifikasi Sulteng",title:"Pendaftaran Training dan Uji Kompetensi",intro:"Pilih program dan siapkan berkas persyaratan pendaftaran Anda.",button:"Kirim Pendaftaran",headerColor:"#222244",accentColor:"#176b49",background:"#f5f7fa",consent:"Saya menyatakan data benar dan setuju data digunakan untuk proses pendaftaran, pemeriksaan berkas, dan komunikasi terkait program."};
 export function defaultContent(){
- return {page:{...pageDefaults},labels:{...coreLabels},extra:[],mail:{adminEmail:"naufalhawari001@gmail.com",adminEnabled:true,participantEnabled:true},programs:trainingSchemes.flatMap(s=>s.courses.map(id=>{
+ return {page:{...pageDefaults},exampleDefaults:{},labels:{...coreLabels},extra:[],mail:{adminEmail:"naufalhawari001@gmail.com",adminEnabled:true,participantEnabled:true},programs:trainingSchemes.flatMap(s=>s.courses.map(id=>{
   const r=programRequirements[id],u=getUploadRequirements(id);
   return {id,name:id,scheme:s.name,active:true,code:r?.code||"",eligibility:r?.eligibility|| (id===K3_UMUM?k3ParticipantRequirements:[]),warning:r?.warning||"",alternative:!!r?.alternativeEligibility,requiresSubordinates:u.requiresSubordinates,requiresCompanyChoice:!!u.requiresCompanyChoice,
   documents:[...u.basic.map(d=>({...d,group:"basic",required:true})),...u.evidence.map(d=>({...d,group:"evidence",required:true}))].map(d=>({...d,companyOnly:!!d.companyOnly,format:d.id==="pasFoto"?"image":"document"}))};
@@ -23,6 +23,22 @@ export function parseExampleRef(v){
  return null;
 }
 export const exampleRef=v=>!!parseExampleRef(v);
+export const exampleKinds=["identity","photo","certificate","letter","cv","report","chart","document"];
+export function documentExampleType(d){
+ if(exampleKinds.includes(d.exampleType))return d.exampleType;
+ const name=d.id+" "+d.label;
+ if(/\b(?:e-?ktp|ktp|kartu identitas|paspor|sim)\b/i.test(name))return "identity";
+ if(/pas\s*foto|pasFoto/i.test(name))return "photo";
+ if(/ijazah|sertifikat|\bskl\b/i.test(name))return "certificate";
+ if(/struktur\s*organisasi|strukturOrganisasi/i.test(name))return "chart";
+ if(/\bcv\b|curriculum|riwayat hidup/i.test(name))return "cv";
+ if(/surat|paklaring|skJabatan|\bsk\b/i.test(name))return "letter";
+ if(d.group==="evidence"||/laporan|job description/i.test(name))return "report";
+ if(d.format==="image")return "photo";
+ return "document";
+}
+export const effectiveExample=(d,defaults={})=>d.exampleImage||defaults?.[documentExampleType(d)]||"";
+
 export const singleEmail=v=>typeof v==="string"&&v.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(v);
 const str=(v,max,label,empty=false)=>{if(typeof v!=="string"||v.length>max||(!empty&&!v.trim())||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v))throw Error("Periksa "+label+".");return v.trim()};
 const bool=v=>v===true;
@@ -31,6 +47,11 @@ const ids=new Set(["program","nama","nik","tempatLahir","tanggalLahir","email","
 export function validateContent(input){
  const c=structuredClone(input),defaults=defaultContent();
  if(!c||!Array.isArray(c.programs)||c.programs.length<1||c.programs.length>30||!Array.isArray(c.extra)||c.extra.length>12)throw Error("Maksimal 30 program dan 12 kolom tambahan.");
+ if(c.exampleDefaults!==undefined&&(!c.exampleDefaults||typeof c.exampleDefaults!=="object"||Array.isArray(c.exampleDefaults)))throw Error("Pengaturan contoh default tidak valid.");
+ c.exampleDefaults=Object.fromEntries(Object.entries(c.exampleDefaults||{}).filter(([type,ref])=>{
+  if(!exampleKinds.includes(type)||typeof ref!=="string"||ref&&!exampleRef(ref))throw Error("Referensi contoh default tidak valid.");
+  return !!ref;
+ }));
  for(const [k,v] of Object.entries(pageDefaults))c.page[k]=k.endsWith("Color")||k==="background"?color(c.page[k]):str(c.page[k],k==="consent"?600:k==="intro"?500:150,k);
  for(const k of Object.keys(coreLabels))c.labels[k]=str(c.labels[k],90,"label formulir");
  if(!singleEmail(c.mail.adminEmail))throw Error("Alamat email admin tidak valid.");

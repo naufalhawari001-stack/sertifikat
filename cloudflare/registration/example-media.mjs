@@ -1,6 +1,6 @@
 import {rasterType} from "../builder/media.mjs";
 import {has} from "../cms/rbac.mjs";
-import {exampleRef,parseExampleRef,loadContent} from "./content.mjs";
+import {exampleRef,parseExampleRef,loadContent,effectiveExample,validateContent} from "./content.mjs";
 const MAX=1048576,BUDGET=128*MAX,COUNT=250,DAILY=30;
 export const exampleAdminBase="/admin/registration-editor";
 export const examplePreviewUrl=ref=>exampleAdminBase+"/example-preview?ref="+encodeURIComponent(ref);
@@ -44,7 +44,12 @@ async function sendImage(request,env,ref,publicView){
  // a program reference or privatizing media immediately stops this route.
  if(publicView){
   const allowed=await env.DB.prepare("SELECT 1 ok FROM registration_content c, json_each(c.published_json,'$.programs') p, json_each(p.value,'$.documents') d WHERE c.singleton=1 AND json_extract(p.value,'$.active')=1 AND json_extract(d.value,'$.exampleImage')=? LIMIT 1").bind(ref).first();
-  if(!allowed)return fail("Gambar tidak ditemukan.",404);
+  if(!allowed){
+   // A default is public only when published and used by an active document.
+   const row=await env.DB.prepare("SELECT published_json FROM registration_content WHERE singleton=1 AND EXISTS(SELECT 1 FROM json_each(published_json,'$.exampleDefaults') WHERE value=?)").bind(ref).first();
+   const content=row?.published_json?validateContent(JSON.parse(row.published_json)):null;
+   if(!content?.programs.some(p=>p.active&&p.documents.some(d=>effectiveExample(d,content.exampleDefaults)===ref)))return fail("Gambar tidak ditemukan.",404);
+  }
  }
  const row=await lookupImage(env,ref);if(!row)return fail("Gambar tidak ditemukan.",404);
  const obj=await (request.method==="HEAD"?env.CMS_MEDIA.head(row.objectKey):env.CMS_MEDIA.get(row.objectKey));
@@ -56,6 +61,7 @@ async function exampleLibrary(env,user){
  const rows=(await env.DB.prepare("SELECT ref,bytes,created_at FROM registration_example_media WHERE state='ready' ORDER BY created_at DESC,ref LIMIT 250").all()).results;
  const {draft,published}=await loadContent(env.DB),labels=new Map();
  for(const c of [draft,published])for(const p of c.programs)for(const d of p.documents)if(d.exampleImage&&parseExampleRef(d.exampleImage)?.source==="example"&&!labels.has(d.exampleImage))labels.set(d.exampleImage,d.label+" · "+p.name);
+ for(const c of [draft,published])for(const [type,ref] of Object.entries(c.exampleDefaults||{}))if(!labels.has(ref))labels.set(ref,"Contoh default · "+type);
  const items=rows.filter(r=>parseExampleRef(r.ref)?.source==="example").map(r=>({ref:r.ref,label:labels.get(r.ref)||"Contoh "+new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"short",year:"numeric"}).format(new Date(r.created_at))+" · "+r.ref.slice(0,8),kind:"example",bytes:r.bytes}));
  // Only published new CMS media and verified migration archive images are
  // selectable. The archive remains inaccessible publicly unless assigned and published.
@@ -77,7 +83,7 @@ export async function exampleAdmin(request,env,url,user){
   // It can still preview an image already assigned to its registration content.
   if(parsed&&parsed.source!=="example"&&!has(user,"media.read")){
    const {draft,published}=await loadContent(env.DB);
-   if(![draft,published].some(c=>c.programs.some(p=>p.documents.some(d=>d.exampleImage===ref))))return fail("Akses ditolak.",403);
+   if(![draft,published].some(c=>(Object.values(c.exampleDefaults||{}).includes(ref)||c.programs.some(p=>p.documents.some(d=>d.exampleImage===ref)))))return fail("Akses ditolak.",403);
   }
   return sendImage(request,env,ref,false);
  }
@@ -107,6 +113,7 @@ export async function verifyExampleReferences(env,content,previous,user){
  // Verify new or changed selections, without blocking unrelated CMS edits.
  const prior=new Map(previous?.programs.flatMap(p=>p.documents.map(d=>[JSON.stringify([p.id,d.id]),d.exampleImage]))||[]);
  const refs=new Set(content.programs.flatMap(p=>p.documents.filter(d=>d.exampleImage&&prior.get(JSON.stringify([p.id,d.id]))!==d.exampleImage).map(d=>d.exampleImage)));
+ for(const [type,ref] of Object.entries(content.exampleDefaults||{}))if(ref&&previous?.exampleDefaults?.[type]!==ref)refs.add(ref);
  if(!refs.size)return;
  const uploaded=[],builder=[],legacy=[];
  for(const ref of refs){
