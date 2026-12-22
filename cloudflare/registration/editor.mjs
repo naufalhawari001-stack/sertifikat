@@ -84,6 +84,23 @@ const extraRow=f=>'<div class="item">'+hidden("id",f?.id||"")+'<div class="edit-
 const keyRows=markup=>markup.replace(/ name="([^"]+)"/g,' data-key="$1"');
 function rowsMarkup(items,row,add){return hidden("rowCount",items.length)+'<div data-rows>'+items.map((item,i)=>keyRows(row(item)).replace(/data-key="([^"]+)"/g,'data-key="$1" name="row'+i+'_$1"')).join("")+'</div><template data-row>'+keyRows(row(null))+'</template><button type="button" class="ss-secondary" data-add>'+esc(add)+'</button>'}
 function links(tab){return '<div class="reg-tabs">'+nav.map(([id,label])=>'<a '+(id===tab?'aria-current="page" ':'')+'href="'+base+'/'+id+'">'+esc(label)+'</a>').join("")+'</div>'}
+
+const liveCSS=`
+.reg-visual-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.1fr);gap:16px;align-items:start}.reg-visual-layout>*{min-width:0}.reg-visual-layout .reg-preview{position:sticky;top:75px;margin:0;background:white;border:1px solid #dce4ee;border-radius:12px;overflow:hidden}.reg-preview-head{display:flex;flex-direction:column;gap:8px;padding:13px;border-bottom:1px solid #dce4ee}.reg-preview-head h2{margin:0;font-size:17px}.reg-preview-head label{font-size:13px}.reg-preview-head select{font-size:13px}.reg-preview-status{font-size:12px;color:#64748b;margin:0}.reg-preview-stage{background:#eaf0f6;padding:8px;overflow:auto;height:min(70vh,780px);display:flex;justify-content:center}.reg-preview-stage iframe{width:100%;height:100%;border:0;background:white;display:block}.reg-preview-stage[data-device=phone] iframe{max-width:390px}.reg-editor-form .edit-actions{position:sticky;bottom:0;padding:12px;background:#fff;border:1px solid #dce4ee;border-radius:8px;z-index:2}.reg-preview-devices{display:flex;gap:6px;flex-wrap:wrap}.reg-preview-devices button{font-size:12px;padding:7px 10px}.reg-preview-devices button[aria-pressed=true]{background:#215dc2!important;color:white!important}@media(max-width:1080px){.reg-visual-layout{grid-template-columns:1fr}.reg-visual-layout .reg-preview{position:static;grid-row:1}.reg-preview-stage{height:480px}.reg-editor-form .edit-actions{position:static}}
+`;
+const liveScript=String.raw`
+(()=>{
+ const form=document.querySelector('.reg-editor-form'),frame=document.querySelector('#reg-live-preview'),status=document.querySelector('#reg-live-status'),program=document.querySelector('#reg-preview-program'),stage=document.querySelector('.reg-preview-stage');if(!form||!frame)return;
+ let timer,controller;
+ const schedule=()=>{clearTimeout(timer);controller?.abort();timer=setTimeout(update,700)};
+ async function update(){const data=new URLSearchParams(new FormData(form));data.set('operation','preview');if(program)data.set('previewProgram',program.value);controller?.abort();const c=new AbortController();controller=c;status.textContent='Memperbarui pratinjau…';
+ try{const r=await fetch(form.action,{method:'POST',credentials:'same-origin',body:data,signal:c.signal,redirect:'error'});if(!r.ok)throw Error(await r.text());const html=await r.text();if(c!==controller)return;frame.srcdoc=html;status.textContent='Pratinjau langsung · belum terbit';}catch(e){if(e.name!=='AbortError')status.textContent='Pratinjau belum tersedia. Periksa isian yang wajib.'}}
+ form.addEventListener('input',schedule);form.addEventListener('change',schedule);program?.addEventListener('change',schedule);
+ const rows=form.querySelector('[data-rows]');if(rows)new MutationObserver(records=>{if(records.some(r=>r.type==='attributes'||r.target===rows))schedule()}).observe(rows,{childList:true,subtree:true,attributes:true,attributeFilter:['src']});
+ for(const b of document.querySelectorAll('[data-reg-device]'))b.addEventListener('click',()=>{stage.dataset.device=b.dataset.regDevice;for(const x of document.querySelectorAll('[data-reg-device]'))x.setAttribute('aria-pressed',String(x===b))});
+ form.addEventListener('submit',()=>{clearTimeout(timer);controller?.abort()});update();
+})();
+`;
 function show(tab,state,user,url,message="",status=200){
  const c=state.draft,p=c.page,route=base+"/"+tab,can=has(user,"registration.write"),program=url.searchParams.get("program"),selected=c.programs.find(x=>x.id===program),isNew=program==="new",title=nav.find(([id])=>id===tab)?.[1]||"Pendaftaran";
  const previewHref=base+"/preview"+(selected?"?program="+encodeURIComponent(selected.id):"");
@@ -100,11 +117,14 @@ function show(tab,state,user,url,message="",status=200){
  if(tab==="fields"){fields='<section><h2>Label identitas standar</h2><p>Kolom pokok identitas dan pemeriksaan keamanan tetap wajib untuk validitas pendaftaran.</p><div class="edit-grid">'+Object.entries(coreLabels).map(([k,label])=>input(k,label,c.labels[k],"text",90)).join("")+'</div></section><section><h2>Kolom tambahan</h2>'+rowsMarkup(c.extra,extraRow,"+ Tambah kolom")+'</section>';script=rowScript}
  if(tab==="email")fields='<section><h2>Email notifikasi admin</h2>'+input("adminEmail","Email penerima (harus terverifikasi di Cloudflare)",c.mail.adminEmail,"email",254)+flags("adminEnabled","Kirim notifikasi saat ada pendaftar",c.mail.adminEnabled)+flags("participantEnabled","Kirim email konfirmasi peserta (jika relay Gmail telah aktif)",c.mail.participantEnabled)+'<p class="muted">Pengaturan tidak mengubah email forwarding domain. Pengiriman peserta menggunakan relay yang dikonfigurasi pengelola. Alamat baru harus diverifikasi sebelum digunakan.</p></section>';
  const editable=tab!=="programs"||selected||isNew;
+ const visual=Boolean(can&&editable&&tab!=="email");
+ const previewProgram=selected?.id||c.programs.find(p=>p.active)?.id||"";
+ const previewPanel=visual?'<aside class="reg-preview"><div class="reg-preview-head"><h2>Pratinjau langsung</h2>'+((tab==="programs")?"":'<label>Program yang ditampilkan<select id="reg-preview-program">'+c.programs.filter(x=>x.active).map(x=>'<option value="'+esc(x.id)+'"'+(x.id===previewProgram?" selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>')+'<div class="reg-preview-devices"><button type="button" class="ss-secondary" data-reg-device="desktop" aria-pressed="true">Desktop</button><button type="button" class="ss-secondary" data-reg-device="phone" aria-pressed="false">Ponsel</button></div><p id="reg-live-status" class="reg-preview-status" role="status">Memuat pratinjau…</p></div><div class="reg-preview-stage"><iframe id="reg-live-preview" title="Pratinjau formulir pendaftaran" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe></div></aside>':"";
  const actions=can&&editable?'<div class="edit-actions"><button name="operation" value="save">Simpan draf</button><button name="operation" value="publish" type="submit">Simpan & publikasikan semua draf</button><a class="btn ss-secondary" href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf tersimpan</a></div>':"";
  const statusText=state.revision===state.publishedRevision?"Tidak ada draf yang belum diterbitkan.":"Ada perubahan draf yang belum diterbitkan.";
  const publish=can&&state.revision!==state.publishedRevision?'<form action="'+base+'/publish-all" method="post">'+hidden("revision",state.revision)+'<button>Publikasikan semua draf tersimpan</button></form>':"";
- const body='<div class="reg-edit"><h1>'+esc(title)+'</h1>'+links(tab)+'<p class="draft-status">'+esc(statusText)+' Perubahan draf tidak memengaruhi peserta sampai dipublikasikan.</p>'+(message?'<p class="'+(status>=400?"error":"success")+'" role="status">'+esc(message)+'</p>':"")+'<form method="post" action="'+route+'">'+hidden("revision",state.revision)+fields+actions+'</form><div class="edit-actions">'+publish+'<a href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf</a><a href="/pendaftaran" target="_blank" rel="noopener">Halaman publik</a></div>'+((tab==="programs"&&(selected||isNew))?libraryDialog:"")+'</div>';
- return adminShell(body,{title,active:"registration-"+tab,css:css+libraryCSS,script,status});
+ const body='<div class="reg-edit"><h1>'+esc(title)+'</h1>'+links(tab)+'<p class="draft-status">'+esc(statusText)+' Perubahan draf tidak memengaruhi peserta sampai dipublikasikan.</p>'+(message?'<p class="'+(status>=400?"error":"success")+'" role="status">'+esc(message)+'</p>':"")+(visual?'<div class="reg-visual-layout">':'')+'<form class="reg-editor-form" method="post" action="'+route+'">'+hidden("revision",state.revision)+fields+actions+'</form>'+previewPanel+(visual?'</div>':'')+'<div class="edit-actions">'+publish+'<a href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf</a><a href="/pendaftaran" target="_blank" rel="noopener">Halaman publik</a></div>'+((tab==="programs"&&(selected||isNew))?libraryDialog:"")+'</div>';
+ return adminShell(body,{title,active:"registration-"+tab,css:css+libraryCSS+liveCSS,script:script+(visual?liveScript:''),preview:visual,status});
 }
 function readRows(form,type,previous=[]){
  const n=Number(form.get("rowCount"));if(!Number.isInteger(n)||n<0||n>(type==="doc"?24:12))throw Error("Jumlah kolom melebihi batas.");
@@ -135,11 +155,16 @@ export async function registrationEditor(request,env,url,user,renderPreview){
    selected=p.id;if(i<0)c.programs.push(p);else c.programs[i]=p;
   }
   const validated=validateContent(c);await verifyExampleReferences(env,validated,state.draft,user);
+  if(g("operation")==="preview"){
+   if(!["page","fields","programs"].includes(tab))return new Response("Pratinjau tidak tersedia.",{status:400});
+   const requested=selected||g("previewProgram"),program=validated.programs.find(x=>x.id===requested&&x.active)?.id||validated.programs.find(x=>x.active)?.id||"";
+   return renderPreview(validated,state.revision,program);
+  }
   const value=JSON.stringify(validated),publish=tab==="publish-all"||g("operation")==="publish",now=Date.now(),rev=state.revision+1;
   const sql=publish?"UPDATE registration_content SET draft_json=?,published_json=?,revision=?,published_revision=?,updated_at=?,updated_by=? WHERE singleton=1 AND revision=?":"UPDATE registration_content SET draft_json=?,revision=?,updated_at=?,updated_by=? WHERE singleton=1 AND revision=?";
   const params=publish?[value,value,rev,rev,now,user.email,state.revision]:[value,rev,now,user.email,state.revision];
   const result=await env.DB.prepare(sql).bind(...params).run();if(result.meta.changes!==1)throw Error("Draf berubah. Muat ulang.");
   // New programs begin closed; previously published statuses are not overwritten.
   return new Response(null,{status:303,headers:{Location:base+"/"+(tab==="publish-all"?"page":tab)+(selected?"?program="+encodeURIComponent(selected):""),"Cache-Control":"no-store"}});
- }catch(e){return show(tab==="publish-all"?"page":tab,state,user,url,e instanceof Error?e.message:"Perubahan tidak tersimpan.",400)}
+ }catch(e){if(form?.get("operation")==="preview")return new Response(e instanceof Error?e.message:"Pratinjau tidak tersedia.",{status:400,headers:{"Cache-Control":"no-store"}});return show(tab==="publish-all"?"page":tab,state,user,url,e instanceof Error?e.message:"Perubahan tidak tersimpan.",400)}
 }

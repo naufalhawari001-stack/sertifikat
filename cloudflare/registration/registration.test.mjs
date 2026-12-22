@@ -440,6 +440,12 @@ test("CMS draft and publishing drive public page, program status, documents and 
  const render=()=>new Response("preview");
  const edit=async(tab,data)=>{const u=new URL(base+"/"+tab);return registrationEditor(new Request(u,{method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)}),env,u,user,render)};
  const page=defaultContent().page;
+ const beforePreview=await loadContent(env.DB);
+ const previewUrl=new URL(base+"/page");
+ const previewBody=new URLSearchParams({...page,title:"Judul belum disimpan",revision:"0",operation:"preview",previewProgram:POP});
+ const rendered=await registrationEditor(new Request(previewUrl,{method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:previewBody}),env,previewUrl,user,(content,rev,program)=>Response.json({title:content.page.title,rev,program}));
+ assert.equal(rendered.status,200);assert.deepEqual(await rendered.json(),{title:"Judul belum disimpan",rev:0,program:POP});
+ assert.deepEqual(await loadContent(env.DB),beforePreview);
  const draft=await edit("page",{...page,title:"Pendaftaran edisi baru",revision:"0",operation:"save"});assert.equal(draft.status,303,await draft.clone().text());
  let publicPage=await (await worker.fetch(new Request(origin+"/pendaftaran"),env)).text();assert.doesNotMatch(publicPage,/Pendaftaran edisi baru/);
  let state=await loadContent(env.DB);assert.equal(state.draft.page.title,"Pendaftaran edisi baru");assert.equal(state.published.page.title,page.title);

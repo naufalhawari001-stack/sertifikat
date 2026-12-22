@@ -11,6 +11,19 @@ export const STUDIO_CSS=CANVAS_STUDIO_CSS+SETTINGS_CSS+`.ss-main:has(#studio-for
 @media(max-width:1300px){.studio{grid-template-columns:155px minmax(0,1fr) 255px}}
 @media(max-width:1080px){.studio{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:start}.studio .canvas{grid-column:2;grid-row:1;position:static}.studio-layers{grid-column:1;grid-row:1/3;position:sticky}.studio .inspector{grid-column:2;grid-row:2;position:static;max-height:none}.studio .inspector .grid{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){.studio{grid-template-columns:1fr}.studio-layers,.studio .canvas,.studio .inspector{grid-column:1;grid-row:auto;position:static;max-height:none}.studio .canvas{min-height:330px}.canvas-stage{min-height:330px;max-height:55vh}.layer-fixed{display:flex;flex-wrap:wrap;gap:4px}.ss-main .layer-fixed>button{width:auto}.layer-fixed #studio-layers{width:100%;max-height:160px;overflow:auto}.component-library{width:100%}.studio .inspector .grid{grid-template-columns:1fr}.ss-main .editorbar{position:static}.studio .inspector section{padding:14px}}
+
+/* Simple mode keeps the same model and tools, but gives the live page more space. */
+.studio.studio-simple:not(.site-settings):not(.focus-canvas){grid-template-columns:minmax(0,1fr) minmax(300px,390px);grid-template-rows:auto 1fr;gap:14px}
+.studio.studio-simple:not(.site-settings):not(.focus-canvas)>.canvas{grid-column:1;grid-row:1/3;position:sticky;top:var(--studio-offset,146px)}
+.studio.studio-simple:not(.site-settings):not(.focus-canvas)>.studio-layers{grid-column:2;grid-row:1;position:static;max-height:none}
+.studio.studio-simple:not(.site-settings):not(.focus-canvas)>.inspector{grid-column:2;grid-row:2;position:static;max-height:none;overflow:visible}
+.studio.studio-simple .layer-heading b{font-size:15px}.studio.studio-simple #studio-layers{max-height:195px;overflow:auto}
+.studio.studio-simple .inspector-head{position:static}.studio.studio-simple .inspector section,.studio.studio-simple .inspector details[data-block]{padding:16px}
+.studio.studio-simple .component-library{border-top:1px solid #dce3ed;margin-top:8px;padding-top:9px}
+.studio.studio-simple .inspector label{font-size:14px}.studio.studio-simple .inspector input,.studio.studio-simple .inspector textarea,.studio.studio-simple .inspector select{font-size:14px!important}.studio.studio-simple .canvas-head:before{content:"Pratinjau langsung";font-size:13px;font-weight:700;color:#243653;flex-basis:100%}
+.studio .editor-help{font-size:13px;color:#64748b;margin:8px 0 0}.studio-simple .studio-optional{border:1px solid #e0e6ee!important;border-radius:8px!important;padding:10px!important;margin:12px 0!important}.studio-optional summary{font-weight:600;cursor:pointer!important}
+@media(max-width:1050px){.studio.studio-simple:not(.site-settings):not(.focus-canvas){grid-template-columns:1fr}.studio.studio-simple:not(.site-settings):not(.focus-canvas)>.studio-layers{grid-column:1;grid-row:1}.studio.studio-simple:not(.site-settings):not(.focus-canvas)>.canvas{grid-column:1;grid-row:2;position:static}.studio.studio-simple:not(.site-settings):not(.focus-canvas)>.inspector{grid-column:1;grid-row:3}.studio.studio-simple #studio-layers{max-height:165px}}
+
 `;
 export const STUDIO_SCRIPT=String.raw`
 (()=>{
@@ -22,6 +35,9 @@ export const STUDIO_SCRIPT=String.raw`
  const labels={text:'Teks & judul',image:'Gambar',split:'Teks + gambar',cta:'Call to action',cards:'Kartu layanan',faq:'FAQ',gallery:'Galeri',stats:'Statistik',quote:'Kutipan',divider:'Pemisah',canvas:'Kanvas bebas'};
  const descriptions={text:'Paragraf dan tombol opsional',image:'Foto besar dan keterangan',split:'Dua kolom teks dan gambar',cta:'Tombol konversi',cards:'Grid 1–3 kartu',faq:'Pertanyaan dan jawaban',gallery:'Grid foto',stats:'Angka dan metrik',quote:'Testimoni atau kutipan',divider:'Garis pemisah',canvas:'Layer bebas, grup bersarang, animasi keyframe'};
  const fixedLabels={page:'Halaman & SEO',hero:'Hero / banner',identity:'Identitas / tema',menu:'Menu navigasi',footer:'Footer',tokens:'Token desain global',symbols:'Pustaka komponen global'};
+ const studioMode=form.querySelector('.studio'),modeToggle=document.querySelector('#studio-simple-toggle');let advanced=!studioMode.classList.contains('studio-simple');
+ const setMode=(value)=>{advanced=value;studioMode.classList.toggle('studio-simple',!value);modeToggle.textContent=value?'Editor sederhana':'Editor lanjutan';modeToggle.setAttribute('aria-pressed',String(value));const u=new URL(location.href);if(value)u.searchParams.set('advanced','1');else u.searchParams.delete('advanced');if(!blocks&&u.searchParams.get('section')==='hero')u.searchParams.set('advanced','1');window.history.replaceState(null,'',u);fit();};
+ modeToggle?.addEventListener('click',()=>setMode(!advanced));
  let selected=form.dataset.initial||'page',tab='content',dirty=false,busy=false,timer,request,historyTimer,dragged=null,history=[],future=[],baseline='',zoom='fit';
  const cards=()=>blocks?[...blocks.querySelectorAll('[data-block]')]:[];
  const blockType=c=>c.querySelector('select[name$="_type"]').value;
@@ -97,7 +113,7 @@ export const STUDIO_SCRIPT=String.raw`
   clearTimeout(historyTimer);const params=new URLSearchParams(snapshot);
   if(blocks){blocks.replaceChildren();for(let i=0;i<limit;i++){const type=params.get('block'+i+'_type');if(!type)continue;const card=makeCard(type);for(const f of card.querySelectorAll('[name]'))f.name=f.name.replace(/^block\d+_/,'block'+i+'_');blocks.append(card)}selected='page'}
   for(const f of form.querySelectorAll('[name]'))if(params.has(f.name))setField(f,params.get(f.name));
-  refresh();dirtyState();historyButtons();clearTimeout(timer);update();
+  refresh();document.dispatchEvent(new Event('visual-media-refresh'));dirtyState();historyButtons();clearTimeout(timer);update();
  }
  undo.addEventListener('click',()=>{record();if(history.length<2)return;future.push(history.pop());restore(history.at(-1))});
  redo.addEventListener('click',()=>{if(!future.length)return;history.push(future.pop());restore(history.at(-1))});
@@ -158,7 +174,7 @@ export const STUDIO_SCRIPT=String.raw`
   if(intent==='publish'&&!confirm('Terbitkan perubahan ini ke website publik? Versi terbit sebelumnya tetap tersimpan dalam riwayat.'))return;
   busy=true;clearTimeout(timer);request?.abort();status.textContent=intent==='publish'?'Menerbitkan…':'Menyimpan…';
   const fd=new FormData(form);fd.set('intent',intent);const buttons=[...form.querySelectorAll('button[type=submit]')];buttons.forEach(b=>b.disabled=true);
-  try{const response=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(fd)});if(!response.ok)throw Error(await response.text());if(!response.redirected||!response.url.startsWith(location.origin+'/admin/cms/builder/edit?'))throw Error('Sesi atau hasil penyimpanan tidak dapat dipastikan.');dirty=false;const target=new URL(response.url);if(!blocks){target.searchParams.set('section',selected);if(selected==='hero')target.searchParams.set('advanced','1')}location.assign(target.href)}
+  try{const response=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new URLSearchParams(fd)});if(!response.ok)throw Error(await response.text());if(!response.redirected||!response.url.startsWith(location.origin+'/admin/cms/builder/edit?'))throw Error('Sesi atau hasil penyimpanan tidak dapat dipastikan.');dirty=false;const target=new URL(response.url);if(!blocks)target.searchParams.set('section',selected);if(advanced||(!blocks&&selected==='hero'))target.searchParams.set('advanced','1');else target.searchParams.delete('advanced');location.assign(target.href)}
   catch(e){status.textContent='Gagal: '+String(e.message).slice(0,200);buttons.forEach(b=>b.disabled=false);busy=false}
  });
  for(const other of document.querySelectorAll('form.inline'))other.addEventListener('submit',e=>{if(dirty&&!confirm('Perubahan belum tersimpan. Lanjutkan dengan versi tersimpan?')){e.preventDefault();return}if(other.action.endsWith('/unpublish')&&!confirm('Tarik halaman ini dari website publik?')){e.preventDefault();return}if(other.action.endsWith('/restore')&&!confirm('Pulihkan versi ini sebagai draft?')){e.preventDefault();return}dirty=false});
