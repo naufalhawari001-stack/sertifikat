@@ -106,7 +106,7 @@ jobs:
           with urllib.request.urlopen(req("/_ss/visit.js"),timeout=20) as r:
               assert "javascript" in r.headers.get("Content-Type","")
               script=r.read()
-              assert b"/_ss/visit" in script and b"/_ss/live" in script and b"ss-analytics-pref-v1" in script
+              assert b"/_ss/visit" in script and b"/_ss/live" in script and b"ss-analytics-pref-v1" in script and b"__name(" not in script
           for path in ["/halaman/unpublished-probe","/_ss/unknown","/cms-media/12345678-1234-4123-8123-123456789abc.jpg"]:
               try: urllib.request.urlopen(req(path),timeout=20)
               except urllib.error.HTTPError as exc: assert exc.code==404,(path,exc.code)
@@ -117,4 +117,21 @@ jobs:
               else: raise RuntimeError("Cross origin analytics accepted")
           print("Builder public boundary and privacy smoke passed; no synthetic visits recorded.")
           PY
-
+      - name: Verify canonical production after deployment
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          timeout 720s node live.mjs
+          node --input-type=module - <<'NODE'
+          import assert from "node:assert/strict";
+          const script=await fetch("https://www.solusi-sertifikat.com/_ss/visit.js?v=4",{cache:"no-store",signal:AbortSignal.timeout(20000)});
+          assert.equal(script.status,200);
+          const body=await script.text();
+          assert.match(body,/\/_ss\/live/);
+          assert.doesNotMatch(body,/__name\s*\(/);
+          console.log("Canonical production visitor script verified.");
+          // No cookies or credentials are provided; this never logs out an actual user.
+          const logout=await fetch("https://solusi-sertifikat-registration.naufalhawari001.workers.dev/cdn-cgi/access/logout",{redirect:"manual",signal:AbortSignal.timeout(20000)});
+          assert.ok([200,302,303,307,308].includes(logout.status),"Access logout endpoint: "+logout.status);
+          console.log("Anonymous Cloudflare logout endpoint verified.");
+          NODE

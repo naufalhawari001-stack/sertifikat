@@ -1,7 +1,22 @@
 // Synthetic browser against intercepted first-party requests. Never sends a production visit.
 import assert from "node:assert/strict";
 import {chromium} from "playwright-core";
-import {VISIT_SCRIPT} from "../builder/analytics-collector.mjs";
+import {execFileSync} from "node:child_process";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL,fileURLToPath} from "node:url";
+// Run the actual public Worker bundle with keepNames enabled (the production
+// bundler previously added unresolved helpers to Function.toString() output).
+const bundleDir=mkdtempSync(join(tmpdir(),"ss-analytics-bundle-"));
+let VISIT_SCRIPT;
+try{
+ const entry=fileURLToPath(new URL("../site/production.mjs",import.meta.url)),out=join(bundleDir,"production.mjs");
+ execFileSync("npx",["--yes","esbuild@0.25.12",entry,"--bundle","--keep-names","--platform=browser","--format=esm","--outfile="+out],{stdio:"inherit",timeout:120000});
+ const {default:worker}=await import(pathToFileURL(out).href);
+ const response=await worker.fetch(new Request("https://www.solusi-sertifikat.com/_ss/visit.js?v=4"),{});
+ assert.equal(response.status,200);VISIT_SCRIPT=await response.text();assert.doesNotMatch(VISIT_SCRIPT,/__name\s*\(/);
+}finally{rmSync(bundleDir,{recursive:true,force:true})}
 const domain="https://www.solusi-sertifikat.com";
 const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:"chrome"}),headless:true});
 try{

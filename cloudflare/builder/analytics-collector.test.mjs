@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
-import {recordVisit,recordLive,canonicalPath,classifySource,deviceType,geography,visitorRegister,estimateUnique,VISIT_SCRIPT} from "./analytics-collector.mjs";
+import {recordVisit,recordLive,canonicalPath,SOURCE_CLASSIFIER,deviceType,geography,visitorRegister,estimateUnique,VISIT_SCRIPT} from "./analytics-collector.mjs";
 import {realtimeReport} from "./analytics-realtime.mjs";
 import {analyticsDetails,detailCSV} from "./analytics-details.mjs";
 import site from "../site/production.mjs";
+const classifySource=new Function(SOURCE_CLASSIFIER+";return classifySource")();
 const migration=readFileSync(new URL("../cms/migrations/0005_analytics_details.sql",import.meta.url),"utf8");
 function fixture(){
  const sql=new DatabaseSync(":memory:");sql.exec("CREATE TABLE cms_pageviews_daily(day TEXT PRIMARY KEY,views INTEGER NOT NULL CHECK(views BETWEEN 0 AND 20000)); CREATE TABLE cms_builder_settings(singleton INTEGER PRIMARY KEY,analytics_enabled INTEGER); INSERT INTO cms_builder_settings VALUES(1,1); CREATE TABLE cms_builder_items(key TEXT PRIMARY KEY,kind TEXT,published_json TEXT); INSERT INTO cms_builder_items VALUES ('page:valid','page','{}'),('page:draft','page',NULL);");
@@ -61,7 +62,7 @@ test("HLL estimates distinct browsers with repeat IDs, not daily sum",async()=>{
 });
 test("stage never counts visits and browser script parses",async()=>{
  const u="https://solusi-sertifikat-site.naufalhawari001.workers.dev";const r=await site.fetch(new Request(u+"/_ss/visit",{method:"POST",headers:{Origin:u,"User-Agent":"Mozilla"}}),{});assert.equal(r.status,204);
- assert.doesNotThrow(()=>new Function(VISIT_SCRIPT));
+ assert.doesNotThrow(()=>new Function(VISIT_SCRIPT));assert.doesNotMatch(VISIT_SCRIPT,/__name\s*\(/);
 });
 
 test("realtime: repeated browsers deduplicate in 5 minute window, expire, and never increment historic pageviews",async()=>{

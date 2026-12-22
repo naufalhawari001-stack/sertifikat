@@ -1,7 +1,8 @@
 import {shouldCount,legacyRoute,validSlug,pageKey} from "./model.mjs";
 const BASE="INSERT INTO cms_pageviews_daily(day,views) SELECT ?,1 WHERE EXISTS(SELECT 1 FROM cms_builder_settings WHERE singleton=1 AND analytics_enabled=1) ON CONFLICT(day) DO UPDATE SET views=views+1 WHERE views<20000";
 const SOURCES=["Direct","Internal","Google","Bing","DuckDuckGo","Yahoo","Facebook","Instagram","TikTok","LinkedIn","YouTube","X","WhatsApp","Other referral","Other campaign"];
-export function classifySource(referrer,source,host){
+// Literal browser source, never Function.toString(): esbuild keepNames can inject out-of-scope helpers.
+export const SOURCE_CLASSIFIER=String.raw`function classifySource(referrer,source,host){
  // Never transmit referrer URLs or arbitrary query parameters.
  const alias={google:"Google",bing:"Bing",duckduckgo:"DuckDuckGo",yahoo:"Yahoo",facebook:"Facebook",fb:"Facebook",instagram:"Instagram",ig:"Instagram",tiktok:"TikTok",linkedin:"LinkedIn",youtube:"YouTube",twitter:"X",x:"X",whatsapp:"WhatsApp",wa:"WhatsApp"};
  if(source){const key=String(source).toLowerCase();return Object.hasOwn(alias,key)?alias[key]:"Other campaign"}
@@ -12,7 +13,7 @@ export function classifySource(referrer,source,host){
  if(/(^|\.)google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(h))return "Google";
  for(const [d,label] of [["bing.com","Bing"],["duckduckgo.com","DuckDuckGo"],["yahoo.com","Yahoo"],["facebook.com","Facebook"],["fb.com","Facebook"],["instagram.com","Instagram"],["tiktok.com","TikTok"],["linkedin.com","LinkedIn"],["youtube.com","YouTube"],["youtu.be","YouTube"],["twitter.com","X"],["x.com","X"],["t.co","X"],["whatsapp.com","WhatsApp"],["wa.me","WhatsApp"]])if(match(d))return label;
  return "Other referral";
-}
+}`;
 export function deviceType(ua){
  if(!ua)return "Unknown";
  if(/ipad|tablet|kindle|silk|android(?!.*mobile)/i.test(ua))return "Tablet";
@@ -92,8 +93,8 @@ export async function recordLive(db,request,clock=new Date()){
  ]);
  return true;
 }
-// This function is serialized into the public first-party script. No dependencies outside its parameters.
-function browserTracking(classifySource){
+// Keep client code as literal source so the Worker bundler cannot inject private helpers into it.
+export const VISIT_SCRIPT="(()=>{"+SOURCE_CLASSIFIER+";\n"+String.raw`(function browserTracking(classifySource){
  if(location.hostname!=="www.solusi-sertifikat.com"||navigator.globalPrivacyControl===true||navigator.doNotTrack==="1")return;
  const prefKey="ss-analytics-pref-v1",idKey="ss-analytics-id-v1",ttl=90*86400000;
  let pref="";try{pref=localStorage.getItem(prefKey)||""}catch{}
@@ -139,5 +140,4 @@ function browserTracking(classifySource){
  setInterval(heartbeat,120000);
  for(const method of ["pushState","replaceState"]){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);queueMicrotask(visit);return result}}
  addEventListener("popstate",()=>{visit();activity()});document.addEventListener("visibilitychange",()=>{visit();if(document.visibilityState==="visible")activity()});visit();heartbeat();
-}
-export const VISIT_SCRIPT="("+browserTracking.toString()+")("+classifySource.toString()+");";
+})(classifySource);`+"})();";
