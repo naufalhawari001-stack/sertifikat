@@ -60,70 +60,31 @@ try{
        }
      }
      if(host===base&&path==="/pendaftaran/"){
-       const state=await (await get(base+"/_ss/registration-status")).json();
-       const status=page.locator("main [role=status]").first();
-       const label=state.open?"Pendaftaran dibuka":"Pendaftaran sedang ditutup";
-       const registrationStatus=page.getByText(label,{exact:false}).first();
-       try{await registrationStatus.waitFor({timeout:15000})}
-       catch{
-         // The static HTML and its Next.js chunks can propagate at different times
-         // immediately after a release. Require the real hydrated status after one reload.
-         console.log("Registration status not hydrated on first load; verifying once more");
-         await page.reload({waitUntil:"domcontentloaded"});
-         await registrationStatus.waitFor({timeout:20000});
-       }
-       console.log("Public status",await status.textContent({timeout:3000}).catch(()=>"missing"));
-       const program=page.getByRole("combobox",{name:"Skema dan program"});
-       await program.selectOption({label:"Pengawas Operasional Pertama (POP)"});
-       const popOpen=state.programs?.["Pengawas Operasional Pertama (POP)"]??state.open;
-       const button=page.getByRole("button",{name:popOpen?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
-       await page.getByText(popOpen?"Pendaftaran dibuka":"Pendaftaran sedang ditutup",{exact:false}).first().waitFor();
-       await button.waitFor();
-       if(await button.isEnabled()!==popOpen)failures.push("registration form gate mismatch");
-       if(state.programs){
-         for(const [name,open] of Object.entries(state.programs)){
-           await program.selectOption(name);
-           await page.getByText(open?"Pendaftaran dibuka":"Pendaftaran sedang ditutup",{exact:false}).first().waitFor();
-           const next=page.getByRole("button",{name:open?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
-           await next.waitFor();
-           assert.equal(await next.isEnabled(),open,name+" public gate");
-         }
-         await program.selectOption("Pengawas Operasional Pertama (POP)");
+       const data=await (await get(base+"/_ss/registration-content")).json();
+       assert.ok(Array.isArray(data.programs),"Published registration catalog missing");
+       const status=page.locator("main [role=status]").first(),program=page.getByRole("combobox",{name:"Skema dan program"});
+       const label=data.programs.some(p=>p.open)?"Pendaftaran dibuka":"Pendaftaran sedang ditutup";
+       try{await page.getByText(label,{exact:false}).first().waitFor({timeout:15000})}
+       catch{await page.reload({waitUntil:"domcontentloaded"});await page.getByText(label,{exact:false}).first().waitFor({timeout:20000})}
+       console.log("Public status",await status.textContent());
+       for(const p of data.programs){
+         await program.selectOption(p.id);
+         const button=page.getByRole("button",{name:p.open?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
+         await button.waitFor();
+         assert.equal(await button.isEnabled(),p.open,p.id+" public gate");
+         const panel=page.locator("[data-registration-requirements]");
+         await panel.waitFor();
+         assert.equal(Number(await panel.getAttribute("data-upload-count")),p.documents.filter(d=>d.required&&!d.companyOnly).length);
+         assert.equal(await panel.locator("ol li").count(),p.eligibility.length);
+         assert.equal(await panel.locator("ul li").count(),p.documents.length);
+         assert.ok(await panel.evaluate((p)=>!!(p.compareDocumentPosition(p.closest("form").querySelector("button[type=submit]"))&Node.DOCUMENT_POSITION_FOLLOWING)));
        }
        if(await page.locator("input[name=nik],input[type=file]").count())failures.push("sensitive fields rendered on public selector");
-       // PR checks may run before deployment. The site's post-deploy workflow must
-       // render the new requirements, and subsequent live runs exercise them too.
-       if(process.env.GITHUB_WORKFLOW==="Build and deploy Cloudflare website"||await page.locator("[data-registration-requirements]").count()){
-         const logo=await get(base+"/logo-ss.png");
-         assert.equal(logo.status,200);assert.match(logo.headers.get("content-type"),/image\/png/i);await logo.body?.cancel();
-         for(const [name,code,expected] of [["Pertama","POP","10 (sepuluh) tahun"],["Madya","POM","Pengawas Operasional Pertama (POP) yang masih aktif"],["Utama","POU","Pengawas Operasional Madya (POM) yang masih aktif"]]){
-           await program.selectOption({label:"Pengawas Operasional "+name+" ("+code+")"});
-           const panel=page.locator("[data-registration-requirements]");
-           await panel.getByRole("heading",{name:"Persyaratan pendaftaran dan portofolio "+code,exact:true}).waitFor();
-           assert.ok((await panel.textContent()).includes(expected),code+" eligibility missing");
-           assert.equal(await panel.locator("li").filter({hasText:/BR-0[1-8]/}).count(),8);
-           const uploadCount=await panel.getAttribute("data-upload-count");
-           if(uploadCount!==null){
-             verifySecureUploads=true;
-             assert.equal(Number(uploadCount),{POP:17,POM:18,POU:16}[code]);
-             assert.match(await panel.textContent(),new RegExp(uploadCount+" berkas wajib"));
-           }
-
-           assert.equal(await panel.getByText("Jika bekerja di bidang smelter/industri",{exact:false}).count(),code==="POP"?1:0);
-           assert.ok(await panel.evaluate((p)=>!!(p.compareDocumentPosition(p.closest("form").querySelector("button[type=submit]"))&Node.DOCUMENT_POSITION_FOLLOWING)));
-         }
-         if(verifySecureUploads){
-           await program.selectOption({label:"Ahli K3 Umum"});
-           const panel=page.locator("[data-registration-requirements]");
-           await panel.getByRole("heading",{name:"Persyaratan peserta Ahli K3 Umum",exact:true}).waitFor();
-           assert.equal(await panel.locator("ol li").count(),7);
-           assert.match(await panel.textContent(),/Surat sehat/);
-           assert.match(await panel.textContent(),/utusan perusahaan/);
-         }
-         await page.setViewportSize({width:390,height:844});
-         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Registration mobile overflow");
-         console.log("All three canonical registration requirement lists and logo verified");
-       }
+       const logo=await get(base+"/logo-ss.png");assert.equal(logo.status,200);assert.match(logo.headers.get("content-type"),/image\/png/i);await logo.body?.cancel();
+       await page.setViewportSize({width:390,height:844});
+       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Registration mobile overflow");
+       verifySecureUploads=data.programs.length>0;
+       console.log("Published registration catalog, statuses, requirements and logo verified");
      }
      if(!response.ok())failures.push(host+path);
    }
@@ -133,41 +94,26 @@ try{
  if(verifySecureUploads){
    const page=await browser.newPage({viewport:{width:390,height:844}});
    try{
-     const health=await (await get(admin+"/health")).json();
-     const programs=[["POP","Pengawas Operasional Pertama (POP)",17],["POM","Pengawas Operasional Madya (POM)",18],["POU","Pengawas Operasional Utama (POU)",16]];
-     await page.goto(admin+"/pendaftaran?program="+encodeURIComponent(programs[0][1]),{waitUntil:"domcontentloaded"});
+     const content=await (await get(admin+"/registration-content")).json();
+     const programs=content.programs;
+     assert.ok(programs.length);
+     await page.goto(admin+"/pendaftaran?program="+encodeURIComponent(programs[0].id),{waitUntil:"domcontentloaded"});
      const select=page.getByRole("combobox",{name:"Skema dan program"});
-     for(const [code,program,count] of programs){
-       await select.selectOption(program);
+     for(const p of programs){
+       await select.selectOption(p.id);
        const upload=page.locator(".upload-panel:visible");
        assert.equal(await upload.count(),1);
-       assert.equal(await upload.locator('input[type="file"]').count(),count);
-       assert.equal(await upload.locator('input[name^="br"]').count(),8);
-       assert.equal(await upload.locator('input[name="sertifikatKompetensi"]').count(),code==="POP"?0:1);
-       assert.equal(await upload.locator('input[name="ijazah"]').count(),code==="POU"?0:1);
-       assert.equal(await upload.locator('input[name="skJabatan"]').count(),code==="POU"?0:1);
-       assert.equal(await page.locator('input[name="nama"]').isEnabled(),(health.programs?.[program]??health.registrationOpen));
-       assert.equal(await page.locator("#supervisor-field").isVisible(),code!=="POU");
+       assert.equal(await upload.locator('input[type="file"]').count(),p.documents.length);
+       assert.equal(await page.locator('input[name="nama"]').isEnabled(),p.open);
        assert.equal(await page.locator('.upload-panel[hidden] input:not([disabled])').count(),0);
+       if(typeof p.requiresSubordinates==="boolean")assert.equal(await page.locator("#supervisor-field").isVisible(),p.requiresSubordinates);
+       if(p.requiresCompanyChoice&&p.open){
+         await page.locator("#company-choice").selectOption("yes");
+         assert.equal(await upload.locator('input[type="file"]:not([disabled])').count(),p.documents.length);
+       }
      }
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Secure registration mobile overflow");
-     await select.selectOption("Ahli K3 Umum");
-     const k3=page.locator(".upload-panel:visible");
-     assert.equal(await page.locator(".requirement-panel:visible ol li").count(),7);
-     assert.equal(await k3.locator('input[type="file"]:not([disabled])').count(),5);
-     assert.ok(await k3.locator('input[name="suratSehat"]').isVisible());
-     assert.ok(await page.locator("#company-choice").isVisible());
-     assert.ok(!(await k3.locator('input[name="suratKerja"]').isVisible()));
-     if(health.programs?.["Ahli K3 Umum"]??health.registrationOpen){
-       await page.locator("#company-choice").selectOption("yes");
-       assert.equal(await k3.locator('input[type="file"]:not([disabled])').count(),6);
-       assert.ok(await k3.locator('input[name="suratKerja"]').isVisible());
-     }
-     if(health.programs){
-       await select.selectOption("Petugas P3K");
-       assert.equal(await page.locator('input[name="nama"]').isEnabled(),health.programs["Petugas P3K"]);
-     }
-     console.log("Canonical secure registration upload schemas: POP 17, POM 18, POU 16; K3 5/6; BR-01–BR-08 and production guard verified without submission");
+     console.log("Canonical secure registration upload schemas and production guard match published CMS; no submissions");
    }finally{await page.close()}
  }
 }finally{await browser.close()}

@@ -114,7 +114,7 @@ function requirementPanels(selected,content){
    (p.alternative?'<p class="notice">Penuhi salah satu jalur persyaratan berikut:</p>':'')+
    (p.eligibility.length?'<h3>Persyaratan dasar</h3><ol>'+list(p.eligibility)+'</ol>':'')+
    (basic.length?'<h3>Dokumen dasar</h3><ul>'+list(basic.map(d=>d.label+(d.required===false?' (opsional)':'')))+'</ul>':'')+
-   (evidence.length?'<h3>Bukti relevan (portofolio)</h3><ul class="portfolio-list">'+evidence.map((d,i)=>'<li><strong>'+esc(portfolioCode(i))+'</strong><span>'+esc(d.label)+(d.required===false?' (opsional)':'')+'</span></li>').join("")+'</ul>':'')+
+   (evidence.length?'<h3>Bukti relevan (portofolio)</h3><ul class="portfolio-list">'+evidence.map((d,i)=>{const m=d.label.match(/^(BR-\d+)\s*[—–-]\s*(.+)$/);return '<li><strong>'+esc(m?.[1]||portfolioCode(i))+'</strong><span>'+esc(m?.[2]||d.label)+(d.required===false?' (opsional)':'')+'</span></li>'}).join("")+'</ul>':'')+
    (p.warning?'<p class="notice">'+esc(p.warning)+'</p>':'')+'</section>';
  }).join("");
  return '<div id="registration-requirements">'+markup+'<p class="card muted" id="requirements-prompt"'+(selected?' hidden':'')+'>Pilih program untuk melihat persyaratan sebelum mengisi identitas.</p></div>';
@@ -246,7 +246,7 @@ export default {
       }
       if(url.pathname==="/api/registrations"&&request.method==="POST")return await submit(request,env);
       if((url.pathname==="/"||url.pathname==="/pendaftaran")&&request.method==="GET")return publicForm(url,env,await guard(env));
-      if(url.pathname==="/registration-content"&&request.method==="GET"){const state=await guard(env);return response({page:state.content.page,programs:state.content.programs.filter(p=>p.active).map(p=>({id:p.id,name:p.name,scheme:p.scheme,eligibility:p.eligibility,warning:p.warning,documents:p.documents.map(d=>({label:d.label,required:d.required,companyOnly:d.companyOnly})),open:state.programs[p.id]===true}))});}
+      if(url.pathname==="/registration-content"&&request.method==="GET"){const state=await guard(env);return response({page:state.content.page,programs:state.content.programs.filter(p=>p.active).map(p=>({id:p.id,name:p.name,scheme:p.scheme,code:p.code,alternative:p.alternative,requiresCompanyChoice:p.requiresCompanyChoice,requiresSubordinates:p.requiresSubordinates,eligibility:p.eligibility,warning:p.warning,documents:p.documents.map(d=>({label:d.label,required:d.required,companyOnly:d.companyOnly})),open:state.programs[p.id]===true}))});}
       if(url.pathname==="/health"&&request.method==="GET"){await env.DB.prepare("SELECT 1 FROM registration_guard WHERE singleton=1").first();const state=await guard(env);return response({ok:true,registrationOpen:state.open,registrationReady:state.ready,programs:state.programs});}
       return response({error:"Tidak ditemukan."},404);
     }catch{return response({error:"Layanan sementara tidak tersedia."},503);}
