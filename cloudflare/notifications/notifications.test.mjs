@@ -8,8 +8,8 @@ import worker,{dispatch,dispatchParticipants,adminMessage,ADMIN,SENDER} from "./
 const program="Ahli K3 Umum";
 function fixture(){
  const db=new DatabaseSync(":memory:");
- for(const migration of ["0001_registration.sql","0002_program_status.sql","0003_registration_notifications.sql"])db.exec(readFileSync(new URL("../registration/migrations/"+migration,import.meta.url),"utf8"));
- function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
+ for(const migration of ["0001_registration.sql","0002_program_status.sql","0003_registration_notifications.sql","0004_registration_editor.sql"])db.exec(readFileSync(new URL("../registration/migrations/"+migration,import.meta.url),"utf8"));
+ function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
  function registration(status="submitted"){
    const id=crypto.randomUUID(),now=Date.now();
    db.prepare("INSERT INTO registrations(id,created_at,status,scheme,program,nama,nik,tempat_lahir,tanggal_lahir,email,nomor_wa,jumlah_bawahan,consent_at,reserved_bytes,reserved_objects) VALUES(?,?,'uploading','Skema Kemnaker',?,'PRIVATE NAME','0000000000000000','Private City','1990-01-01','private@example.test','000000000',0,?,0,0)").run(id,now,program,now);
@@ -90,3 +90,5 @@ test("Apps Script relay verifies signature and UUID, sends fixed message once wi
  assert.equal(ctx.doPost(request(signature)).ok,true);assert.equal(ctx.doPost(request(signature)).ok,true);
  assert.equal(sent.length,1);assert.equal(sent[0].to,"controlled@example.test");assert.match(sent[0].subject,new RegExp(id));assert.match(sent[0].body,/bukan berarti berkas sudah terverifikasi/);
 });
+
+test("published notification recipient and pause switch apply without exposing participant data",async()=>{const {db,env,registration,messages}=fixture();const id=registration();const mail={adminEmail:"owner@example.test",adminEnabled:false,participantEnabled:false};db.prepare("UPDATE registration_content SET published_json=? WHERE singleton=1").run(JSON.stringify({mail}));assert.equal(await dispatch(env),0);assert.equal(messages.length,0);mail.adminEnabled=true;db.prepare("UPDATE registration_content SET published_json=? WHERE singleton=1").run(JSON.stringify({mail}));assert.equal(await dispatch(env),1);assert.equal(messages[0].to,"owner@example.test");assert.equal(db.prepare("SELECT admin_state FROM registration_notifications WHERE registration_id=?").get(id).admin_state,"sent");});
