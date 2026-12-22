@@ -6,6 +6,7 @@ import {createServer} from "node:http";
 import {chromium} from "playwright-core";
 import {cmsAdmin} from "../cms/admin.mjs";
 import builderPublic from "../builder/public.mjs";
+import registrationWorker from "../registration/worker.mjs";
 
 const db=new DatabaseSync(":memory:");
 for(const file of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_snapshot.sql","builder/schema.sql"])
@@ -40,7 +41,13 @@ try{
  page.setDefaultNavigationTimeout(30000);
  page.on("dialog",dialog=>console.log("Browser dialog:",dialog.type()));
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+ // Serve a fixture pixel at the exact branded URL; no external request is needed for CI.
+ await page.route("https://www.solusi-sertifikat.com/logo-ss.png",route=>route.fulfill({status:200,contentType:"image/png",body:testPNG}));
  await page.goto(origin+"/admin/cms");
+ const logo=page.locator(".ss-brand-logo");
+ assert.equal(await logo.getAttribute("src"),"https://www.solusi-sertifikat.com/logo-ss.png");
+ await logo.evaluate(img=>img.decode());
+ assert.ok(await logo.isVisible());
  assert.ok(await page.getByRole("heading",{name:"Dashboard",exact:true}).isVisible());
  assert.ok(await page.getByRole("heading",{name:"Kelola konten",exact:true}).isVisible());
  assert.ok(await page.getByRole("heading",{name:"Status sistem",exact:true}).isVisible());
@@ -48,9 +55,11 @@ try{
  assert.equal(await page.getByRole("link",{name:"Keluar",exact:true}).getAttribute("href"),"/cdn-cgi/access/logout");
  await page.getByRole("button",{name:"Sembunyikan menu"}).click();
  assert.equal(await page.locator("body").evaluate(e=>e.classList.contains("ss-nav-collapsed")),true);
+ assert.ok(await logo.isVisible());
  await page.getByRole("button",{name:"Tampilkan menu"}).click();
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Dashboard mobile overflow");
+ assert.ok(await logo.isVisible());
  assert.ok(await page.getByRole("link",{name:"Keluar",exact:true}).isVisible());
  await page.getByRole("button",{name:"Sembunyikan menu"}).click();assert.equal(await page.locator("#ss-navigation").isVisible(),false);
  await page.getByRole("button",{name:"Tampilkan menu"}).click();assert.equal(await page.locator("#ss-navigation").isVisible(),true);
@@ -415,6 +424,30 @@ try{
  await sidebar.waitFor();
  await sidebar.getByRole("link",{name:"Dashboard",exact:true}).click();
  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
+ // Exercise the actual registration Worker markup and script with a closed,
+ // synthetic guard, including a preselected deep link and program switching.
+ await page.route(origin+"/registration-fixture**", async route=>{
+   const query=new URL(route.request().url()).search;
+   const out=await registrationWorker.fetch(new Request("https://registration.test/pendaftaran"+query),{
+      PUBLIC_HOST:"registration.test",DB:{prepare:()=>({bind:()=>({first:async()=>({paused:1,bytes:0,daily:0,monthly:0})})})}
+   });
+   await route.fulfill({status:out.status,headers:Object.fromEntries(out.headers),body:await out.text()});
+ });
+ const programName=code=>"Pengawas Operasional "+({POP:"Pertama",POM:"Madya",POU:"Utama"}[code])+" ("+code+")";
+ await page.goto(origin+"/registration-fixture?program="+encodeURIComponent(programName("POP")));
+ const program=page.getByRole("combobox",{name:"Skema dan program"});
+ for(const code of ["POP","POM","POU"]){
+   await program.selectOption(programName(code));
+   const panel=page.locator(".requirement-panel:visible");
+   assert.equal(await panel.count(),1);
+   assert.ok(await panel.getByRole("heading",{name:"Persyaratan pendaftaran dan portofolio "+code,exact:true}).isVisible());
+   assert.equal(await panel.locator(".portfolio-list li").count(),8);
+   assert.equal(await panel.getByText("Jika bekerja di bidang smelter/industri",{exact:false}).count(),code==="POP"?1:0);
+   assert.ok(await page.locator("input[name=nama]").isDisabled());
+   assert.ok(await panel.evaluate(p=>p.getBoundingClientRect().bottom<document.querySelector("#personal").getBoundingClientRect().top));
+ }
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Registration mobile overflow");
+ console.log("Secure registration: pre-form POP/POM/POU, dynamic portfolio and closed guard passed");
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");

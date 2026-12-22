@@ -55,6 +55,24 @@ try{
        const button=page.getByRole("button",{name:state.open?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
        if(await button.count()!==1||await button.isEnabled()!==state.open)failures.push("registration form gate mismatch");
        if(await page.locator("input[name=nik],input[type=file]").count())failures.push("sensitive fields rendered on public selector");
+       // PR checks may run before deployment. The site's post-deploy workflow must
+       // render the new requirements, and subsequent live runs exercise them too.
+       if(process.env.GITHUB_WORKFLOW==="Build and deploy Cloudflare website"||await page.locator("[data-registration-requirements]").count()){
+         const logo=await get(base+"/logo-ss.png");
+         assert.equal(logo.status,200);assert.match(logo.headers.get("content-type"),/image\/png/i);await logo.body?.cancel();
+         for(const [name,code,expected] of [["Pertama","POP","10 (sepuluh) tahun"],["Madya","POM","Pengawas Operasional Pertama (POP) yang masih aktif"],["Utama","POU","Pengawas Operasional Madya (POM) yang masih aktif"]]){
+           await program.selectOption({label:"Pengawas Operasional "+name+" ("+code+")"});
+           const panel=page.locator("[data-registration-requirements]");
+           await panel.getByRole("heading",{name:"Persyaratan pendaftaran dan portofolio "+code,exact:true}).waitFor();
+           assert.ok((await panel.textContent()).includes(expected),code+" eligibility missing");
+           assert.equal(await panel.locator("li").filter({hasText:/BR-0[1-8]/}).count(),8);
+           assert.equal(await panel.getByText("Jika bekerja di bidang smelter/industri",{exact:false}).count(),code==="POP"?1:0);
+           assert.ok(await panel.evaluate((p)=>!!(p.compareDocumentPosition(p.closest("form").querySelector("button[type=submit]"))&Node.DOCUMENT_POSITION_FOLLOWING)));
+         }
+         await page.setViewportSize({width:390,height:844});
+         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Registration mobile overflow");
+         console.log("All three canonical registration requirement lists and logo verified");
+       }
      }
      if(!response.ok())failures.push(host+path);
    }

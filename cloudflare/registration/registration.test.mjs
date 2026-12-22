@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker from "./worker.mjs";
+import { getProgramRequirements, programRequirements, portfolioCode } from "../../lib/training-registration.ts";
 import { requirements, identity, validatedFiles, validSignature, esc, POP } from "./validation.mjs";
 const origin="https://pendaftaran.solusi-sertifikat.com";
 function envFixture(){
@@ -153,4 +154,38 @@ test("RBAC with verified OTP claims: create, log in, role changes, CSRF, disable
   assert.ok(db.prepare("SELECT COUNT(*) n FROM cms_audit WHERE action LIKE 'user-%'").get().n>=5);
   assert.throws(()=>db.prepare("DELETE FROM cms_users WHERE email='admin@example.test'").run());
  }finally{globalThis.fetch=old}
+});
+
+test("POP, POM and POU requirements match the supplied portfolio structure and appear before identity",async()=>{
+  const {env,db}=envFixture();
+  try {
+    assert.equal(getProgramRequirements("constructor"),undefined);
+    assert.equal(getProgramRequirements("Ahli K3 Umum"),undefined);
+    for(const [program,req] of Object.entries(programRequirements)){
+      const count={POP:12,POM:11,POU:9}[req.code];
+      assert.equal(req.eligibility.length+req.documents.length,count);
+      assert.equal(req.evidence.length,8);
+      assert.equal(new Set(req.evidence).size,8);
+      assert.equal(!!req.warning,req.code==="POP");
+      assert.equal(!!req.alternativeEligibility,req.code==="POP");
+      assert.equal(!!req.documents.find(d=>d.startsWith("SK jabatan")),req.code!=="POU");
+      assert.equal(requirements(program).docs.length,req.code==="POP"?17:9);
+      for(const open of [false,true]){
+        db.exec("UPDATE registration_guard SET manual_pause="+(open?0:1));
+        const response=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(program)),env);
+        assert.equal(response.status,200);
+        const page=await response.text();
+        const visible=page.match(/<section class="card requirement-panel" data-requirements-program="([^"]+)">/g);
+        assert.equal(visible.length,1);
+        assert.ok(visible[0].includes(program));
+        assert.ok(page.indexOf(visible[0])<page.indexOf('name="nama"'));
+        const block=page.slice(page.indexOf(visible[0]),page.indexOf("</section>",page.indexOf(visible[0])));
+        for(let i=0;i<8;i++)assert.ok(block.includes(portfolioCode(i))&&block.includes(esc(req.evidence[i])));
+        assert.equal(page.includes('id="personal" disabled'),!open);
+      }
+    }
+    assert.match(getProgramRequirements(POP).warning,/smelter\/industri/);
+    assert.match(getProgramRequirements("Pengawas Operasional Madya (POM)").eligibility[2],/POP.*masih aktif/);
+    assert.match(getProgramRequirements("Pengawas Operasional Utama (POU)").eligibility[1],/POM.*masih aktif/);
+  }finally{db.close()}
 });
