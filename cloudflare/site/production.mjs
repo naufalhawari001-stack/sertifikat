@@ -1,3 +1,4 @@
+import {originalPublic} from "./original-public.mjs";
 import {shouldCount} from "../builder/model.mjs";
 import {trainingSchemes} from "../../lib/training-registration.ts";
 import {publicStats,FOOTER_JS,FOOTER_CSS} from "./footer-stats.mjs";
@@ -13,6 +14,7 @@ export default {async fetch(request,env){
     return Response.redirect("https://"+(staging?stage:www)+u.pathname+u.search,308);
   }
   if(/^\/(admin|api|studio)(\/|$)/i.test(u.pathname))return new Response(null,{status:404});
+  if(u.pathname.startsWith("/_ss/original")){const original=await originalPublic(request,env,u);if(original)return original;return new Response(null,{status:404});}
   if(["/_ss/footer-stats","/_ss/footer-stats.js","/_ss/footer-stats.css"].includes(u.pathname)){
     if(staging)return new Response(null,{status:404});
     if(request.method!=="GET")return new Response(null,{status:405});
@@ -60,7 +62,11 @@ export default {async fetch(request,env){
     result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
     // CMS-rendered pages allow inline styles, not external stylesheets. Keep their CSP intact.
     const style=result.headers.has("Content-Security-Policy")?'<style>'+FOOTER_CSS+'</style>':'<link rel="stylesheet" href="/_ss/footer-stats.css?v=2">';
-    return new HTMLRewriter().on("head",{element(e){e.append(style+'<script defer src="/_ss/footer-stats.js?v=2"></script>',{html:true})}}).transform(result);
+    return new HTMLRewriter().on("head",{element(e){e.append(style+'<script defer src="/_ss/footer-stats.js?v=2"></script>'+(!result.headers.has('Content-Security-Policy')&&u.pathname.replace(/\/$/,'')!=='/pendaftaran'?'<script defer src="/_ss/original.js?v=1"></script>':''),{html:true})}}).transform(result);
+  }
+  if(staging&&request.method==="GET"&&r.ok&&r.headers.get("Content-Type")?.includes("text/html")&&!result.headers.has("Content-Security-Policy")&&u.pathname.replace(/\/$/,"")!=="/pendaftaran"&&typeof HTMLRewriter!=="undefined"){
+    result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
+    return new HTMLRewriter().on("head",{element(e){e.append('<script defer src="/_ss/original.js?v=1"></script>',{html:true})}}).transform(result);
   }
   return result;
 }};

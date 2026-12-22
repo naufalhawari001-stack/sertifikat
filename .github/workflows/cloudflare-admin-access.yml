@@ -139,6 +139,9 @@ jobs:
           R2_BUDGET_BYTES = "1073741824"
           DAILY_REGISTRATIONS = "15"
           MONTHLY_REGISTRATIONS = "200"
+          [[services]]
+          binding = "SITE"
+          service = "solusi-sertifikat-site"
           [[d1_databases]]
           binding = "DB"
           database_name = "sertifikat-pendaftaran"

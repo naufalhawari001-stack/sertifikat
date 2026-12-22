@@ -44,6 +44,7 @@ export function featureFor(url){
  if(p.startsWith("/admin/cms/roles"))return "roles";
  if(p.startsWith("/admin/cms/activity"))return "audit";
  if(p===a||p.startsWith(a+"/"))return "articles";
+ if(p===b+"/original"||p.startsWith(b+"/original/"))return "site";
  if(p===b+"/analytics")return "analytics";
  if(p===b+"/media"||p.startsWith(b+"/media/"))return "media";
  if(p===b||p.startsWith(b+"/"))return url.searchParams.get("key")==="site"?"site":"pages";
@@ -71,7 +72,7 @@ export async function authorize(request,env,user,url){
   try{form=await request.clone().formData();key=String(form.get("key")||"")}catch{return deny()}
  }
  const db=env.CMS_DB;
- if(path.startsWith(b+"/")&&!path.startsWith(b+"/media/")&&path!==b+"/analytics"){
+ if(path.startsWith(b+"/")&&!path.startsWith(b+"/media/")&&!path.startsWith(b+"/original")&&path!==b+"/analytics"){
   feature=key==="site"?"site":"pages";
   if(key&&key!=="site"){
    const item=await db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").bind(key).first();
@@ -105,7 +106,7 @@ export async function authorize(request,env,user,url){
 // UI is convenience only; authorize() independently enforces each request.
 export function restrictUI(response,user,url){
  if(user.role==="super_admin"||typeof HTMLRewriter==="undefined")return response;
- const menuFeature={navigation:"site",settings:"site",hero:"site",footer:"site",symbols:"site",tokens:"site"};
+ const menuFeature={original:"site",navigation:"site",settings:"site",hero:"site",footer:"site",symbols:"site",tokens:"site"};
  const canRead=feature=>feature!=="users"&&feature!=="roles"&&has(user,feature+".read");
  const feature=featureFor(url);
  const current=feature==="pages"&&url.searchParams.get("key")==="site"?"site":feature;

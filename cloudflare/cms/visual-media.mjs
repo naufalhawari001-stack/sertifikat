@@ -7,7 +7,7 @@ export const VISUAL_MEDIA_SCRIPT=String.raw`
 (()=>{
  const root=document.querySelector('#studio-form,#article-form');if(!root)return;
  const article=root.id==='article-form',web='https://www.solusi-sertifikat.com',selector='select[data-visual-media],select[data-canvas-image],#article-inline-image';
- const allowed=p=>/^\/(?:logo-ss-long\.png|neo\.png|solusi\.jpeg|cms-media\/[0-9a-f-]{36}\.(?:jpg|png|webp|gif)|migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp))$/i.test(p||'');
+ const allowed=p=>(root.dataset.originalEditor==='yes'&&/^\/[a-zA-Z0-9_./%()+ -]{1,240}\.(?:jpg|jpeg|png|webp|gif|avif|bmp|svg|ico)$/i.test(p||'')&&!p.startsWith('//')&&!p.includes('..'))||/^\/(?:logo-ss-long\.png|neo\.png|solusi\.jpeg|cms-media\/[0-9a-f-]{36}\.(?:jpg|png|webp|gif)|migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp))$/i.test(p||'');
  const address=p=>article&&p.startsWith('/cms-media/')?'/admin/cms/builder/media/preview?id='+p.split('/').pop().split('.')[0]:web+p;
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
  const button=(text,cls)=>{const b=node('button',text,cls);b.type='button';return b};

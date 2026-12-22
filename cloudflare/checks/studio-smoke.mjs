@@ -19,6 +19,13 @@ const objects=new Map();
 const mediaStore={async put(key,bytes){objects.set(key,new Uint8Array(bytes));return {size:bytes.length}},async get(key){const bytes=objects.get(key);return bytes?{size:bytes.length,body:bytes}:null},async head(key){const bytes=objects.get(key);return bytes?{size:bytes.length}:null}};
 const testPNG=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQ1w4CAADxAJUIq1TrAAAAAElFTkSuQmCC","base64");
 const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true", CMS_WRITES_ENABLED:"true",CMS_MEDIA:mediaStore,ASSETS:{fetch:()=>new Response("Not found",{status:404})}};
+const originalEntry={id:"11111111111111111111",key:"/",route:"/",title:"Beranda asli fixture",count:3};
+const originalFields=[
+ {id:"aaaaaaaaaaaaaaaaaaaaaaaa",scope:"main",path:["section:0","h2:0"],tag:"h2",kind:"text",index:0,source:"Judul asli fixture",group:"Keunggulan"},
+ {id:"bbbbbbbbbbbbbbbbbbbbbbbb",scope:"main",path:["section:0","img:0"],tag:"img",kind:"image",index:0,source:"/logo-ss-long.png",group:"Keunggulan"},
+ {id:"cccccccccccccccccccccccc",scope:"main",path:["section:0","span:0"],tag:"span",kind:"counter",index:0,source:"30",group:"Keunggulan"}
+];
+env.SITE={async fetch(request){const path=new URL(request.url).pathname;if(path.endsWith("/index.json"))return Response.json({entries:[originalEntry],images:["/logo-ss-long.png","/solusi.jpeg"]});if(path.endsWith(originalEntry.id+".json"))return Response.json({entry:originalEntry,fields:originalFields});if(path.endsWith(originalEntry.id+".html"))return new Response('<!doctype html><html><body><main><section><h2>Judul asli fixture</h2><img src="/logo-ss-long.png"><span data-original-count="30">0</span></section></main></body></html>');return new Response(null,{status:404})}};
 let origin,registrationEnv;
 const server=createServer(async(req,res)=>{
  try{
@@ -760,6 +767,26 @@ try{
  assert.equal(objects.size,archiveCount);
  console.log("Pustaka Media: search, reuse example, verified migration archive and published CMS asset across programs without duplicate storage, and fallback upon privatization passed.");
 
+ // Original website editor: actual static layout, typed changes and draf/publish isolation.
+ await page.goto(origin+"/admin/cms/builder/original?key=site");
+ await page.getByRole("link",{name:/Beranda.*elemen/}).click();
+ const originalFrame=page.frameLocator("#original-preview");
+ await originalFrame.getByRole("heading",{name:"Judul asli fixture",exact:true}).waitFor();
+ await page.locator('#original-text').fill("Judul konten CMS fixture");
+ await originalFrame.getByRole("heading",{name:"Judul konten CMS fixture",exact:true}).waitFor();
+ await page.locator('[data-original-field="bbbbbbbbbbbbbbbbbbbbbbbb"]').click();
+ await page.locator('#original-image').selectOption("/solusi.jpeg");
+ await originalFrame.locator('img[src="https://www.solusi-sertifikat.com/solusi.jpeg"]').waitFor({state:"attached"});
+ await page.locator('[data-original-field="cccccccccccccccccccccccc"]').click();
+ await page.locator('#original-text').fill("42");
+ await originalFrame.locator("span").filter({hasText:"42"}).waitFor();
+ await page.getByRole("button",{name:"Simpan draf",exact:true}).click();
+ await page.getByText("Draf tersimpan",{exact:true}).waitFor();
+ const originalDraft=db.prepare("SELECT draft_json,published_json FROM cms_original_content WHERE key='/'").get();assert.equal(originalDraft.published_json,null);assert.equal(JSON.parse(originalDraft.draft_json).length,3);
+ page.once("dialog",d=>d.accept());await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
+ await page.getByText("Konten berhasil diterbitkan",{exact:true}).waitFor();
+ const originalPublished=db.prepare("SELECT draft_json,published_json FROM cms_original_content WHERE key='/'").get();assert.equal(originalPublished.draft_json,null);assert.equal(JSON.parse(originalPublished.published_json).find(f=>f.kind==="counter").value,"42");
+ console.log("Original page editor: visual text, image, count preview, private draft and atomic publish passed.");
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
