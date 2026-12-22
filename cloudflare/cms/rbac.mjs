@@ -105,7 +105,7 @@ export async function authorize(request,env,user,url){
 // UI is convenience only; authorize() independently enforces each request.
 export function restrictUI(response,user,url){
  if(user.role==="super_admin"||typeof HTMLRewriter==="undefined")return response;
- const menuFeature={navigation:"site",settings:"site",footer:"site",symbols:"site",tokens:"site"};
+ const menuFeature={navigation:"site",settings:"site",hero:"site",footer:"site",symbols:"site",tokens:"site"};
  const canRead=feature=>feature!=="users"&&feature!=="roles"&&has(user,feature+".read");
  const feature=featureFor(url);
  const current=feature==="pages"&&url.searchParams.get("key")==="site"?"site":feature;
@@ -131,3 +131,4 @@ export function restrictUI(response,user,url){
  .on(".ss-identity",{element(e){e.setInnerContent(ROLES[user.role])}})
  .transform(response);
 }
+

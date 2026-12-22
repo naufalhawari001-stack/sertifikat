@@ -91,6 +91,26 @@ try{
    console.log(host,"scripts",scripts.size,"public.js",Array.from(scripts).filter(x=>x.endsWith("/public.js")));
    await page.close();
  }
+ // Exercise the production browser component with an intercepted published-design
+ // response only. This does not write to the live CMS or change the actual banner.
+ const heroPage=await browser.newPage({viewport:{width:1280,height:720}});
+ try{
+   const design=await (await get(base+"/_ss/design")).json();
+   if(!design.site?.homeSlug){
+    await heroPage.route("**/_ss/visit",route=>route.abort());
+    await heroPage.route("**/_ss/live",route=>route.abort());
+    await heroPage.route("**/_ss/design",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({routes:[],site:{...(design.site||{}),homeSlug:"",overrides:{identity:false,menu:false,footer:false},hero:{mode:"overlay",image:"/logo-ss-long.png",mobile:{image:"/neo.png"},title:"Hero CMS synthetic fixture",text:"Editable body",alt:"Banner fixture",button:{label:"Daftar",href:"/pendaftaran"}}}})}));
+    await heroPage.goto(base+"/",{waitUntil:"domcontentloaded"});
+    const hero=heroPage.locator("[data-home-hero]");await hero.getByRole("heading",{name:"Hero CMS synthetic fixture"}).waitFor({timeout:20000});
+    assert.equal(await hero.locator("img").getAttribute("src"),"/logo-ss-long.png");
+    assert.equal(await hero.getByRole("link",{name:"Daftar"}).getAttribute("href"),"/pendaftaran");
+    await hero.locator("img").evaluate(img=>img.decode());
+    await heroPage.setViewportSize({width:390,height:844});
+    await heroPage.waitForFunction(()=>document.querySelector("[data-home-hero] img")?.currentSrc.endsWith("/neo.png"));
+    assert.ok(await hero.evaluate(el=>el.scrollWidth<=innerWidth+2));
+    console.log("Homepage CMS hero: browser consumes published design, image, title, button and phone source; no live data changed");
+   }
+ }finally{await heroPage.close()}
  if(verifySecureUploads){
    const page=await browser.newPage({viewport:{width:390,height:844}});
    try{
@@ -119,3 +139,4 @@ try{
 }finally{await browser.close()}
 assert.ok(media.size>0);
 assert.deepEqual(failures,[]);
+

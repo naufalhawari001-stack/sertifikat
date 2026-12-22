@@ -155,3 +155,34 @@ test("legacy catalogue creates one editable draft with original text and asset; 
   const pub=await site.fetch(new Request("https://www.solusi-sertifikat.com/layanan/layanan-lama/"),env);assert.equal(await pub.text(),"Legacy original");
  }finally{db.close()}
 });
+
+test("homepage banner editor publishes only approved references and preserves legacy homepage route",async()=>{
+ const db=new DatabaseSync(":memory:");
+ for(const path of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_snapshot.sql","builder/schema.sql"])db.exec(readFileSync(new URL("../"+path,import.meta.url),"utf8"));
+ db.exec("INSERT INTO cms_source_snapshot VALUES(1,'fixture',1,0,0,'verified',1); UPDATE cms_builder_settings SET paused=0");
+ function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
+ const env={CMS_DB:{prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out}catch(e){db.exec("ROLLBACK");throw e}}},BUILDER_WRITES_ENABLED:"true",ASSETS:{fetch:()=>new Response("<main>Original homepage and sections</main>",{headers:{"Content-Type":"text/html"}})}};
+ const route="https://cms.test/admin/cms/builder/",user="owner@example.test";
+ const get=async path=>{const url=new URL(route+path);return builderAdmin(new Request(url),env,user,url)};
+ const post=async(path,data)=>{const url=new URL(route+path),body=new URLSearchParams(data);return builderAdmin(new Request(url,{method:"POST",headers:{Origin:url.origin,"Content-Length":String(body.toString().length)},body}),env,user,url)};
+ const design=async()=> (await (await site.fetch(new Request("https://www.solusi-sertifikat.com/_ss/design"),env)).json()).site;
+ const mediaId=crypto.randomUUID(),media="/cms-media/"+mediaId+".png";
+ db.prepare("INSERT INTO cms_builder_media(id,ext,mime,bytes,label,state,created_at,day) VALUES(?,'png','image/png',100,'Hero fixture','ready',1,'2026-12-23')").run(mediaId);
+ const fields={key:"site",revision:"0",override_menu:"0",override_footer:"0",override_identity:"0",hero_mode:"overlay",hero_title:"Hero baru",hero_text:"Konten baru",hero_image:"/neo.png",hero_mobile_image:media,hero_alt:"Banner uji",hero_button_label:"Daftar",hero_button_href:"/pendaftaran"};
+ try{
+  assert.match(await (await get("edit?key=site&section=hero")).text(),/name="hero_mobile_image"/);
+  assert.match(await (await get("preview?key=site")).text(),/www.solusi-sertifikat.com\/neo.png/);
+  assert.equal((await post("save",{...fields,intent:"publish"})).status,409);
+  assert.equal((await post("save",{...fields,intent:"draft"})).status,303);
+  assert.equal(await design(),null);
+  assert.match(await (await get("preview?key=site")).text(),/Hero baru/);
+  assert.equal((await post("publish",{key:"site",revision:"1"})).status,409);
+  db.prepare("UPDATE cms_builder_media SET state='published' WHERE id=?").run(mediaId);
+  assert.equal((await post("publish",{key:"site",revision:"1"})).status,303);
+  const live=await design();assert.equal(live.hero.title,"Hero baru");assert.equal(live.hero.mobile.image,media);assert.equal(live.homeSlug,"");assert.deepEqual(live.overrides,{identity:false,menu:false,footer:false});
+  assert.match(await (await site.fetch(new Request("https://www.solusi-sertifikat.com/"),env)).text(),/Original homepage and sections/);
+  assert.equal((await post("save",{...fields,revision:"2",hero_title:"Draft private",intent:"draft"})).status,303);assert.equal((await design()).hero.title,"Hero baru");
+  assert.equal((await post("save",{...fields,revision:"3",hero_image:"",hero_mobile_image:"",hero_mode:"banner",hero_title:"",hero_text:"",hero_button_label:"",hero_button_href:"",intent:"publish"})).status,303);
+  assert.equal((await design()).hero.mode,"banner");assert.equal((await design()).hero.image,"");
+ }finally{db.close()}
+});

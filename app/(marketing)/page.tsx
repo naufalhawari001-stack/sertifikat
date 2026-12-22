@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { getPosts, getVideos, getGallery, getLayanan, getClients } from "~/lib/sanity.client"; 
+import HomeHero from "~/components/HomeHero";
 import ScrollAnimationWrapper from "~/components/ScrollAnimationWrapper";
 import Counter from "~/components/Counter";
 import PricingSlider from "~/components/PricingSlider";
@@ -43,20 +44,9 @@ export default async function Home() {
   return (
     <main className="min-h-screen font-sans bg-white">
       
-      {/* 1. HERO SECTION */}
-      <section className="w-full bg-white">
-        <ScrollAnimationWrapper className="w-full animate-fade-in flex justify-center">
-           <Image 
-             src="/neo.png" 
-             alt="Banner Promo" 
-             width={1920} 
-             height={800} 
-             className="w-full h-auto object-contain" 
-             priority 
-           />
-        </ScrollAnimationWrapper>
-      </section>
-      
+      {/* 1. HERO SECTION — the original full-width banner, editable from CMS */}
+      <HomeHero />
+
       {/* 2. FEATURES */}
       <section className="bg-gray-100 py-20 px-6 font-sans overflow-hidden">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12">
