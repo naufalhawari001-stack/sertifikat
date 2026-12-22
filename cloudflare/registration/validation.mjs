@@ -24,7 +24,7 @@ export function identity(form) {
   const jumlah=(!req.requiresSubordinates&&form.getAll("jumlahBawahan").length===0)?0:Number(val("jumlahBawahan",7));
   p.jumlahBawahan=jumlah;
   const date=new Date(p.tanggalLahir+"T00:00:00Z");
-  if(!req||!/^\d{16}$/.test(p.nik)||!/^\d{4}-\d{2}-\d{2}$/.test(p.tanggalLahir)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==p.tanggalLahir||date.getTime()>Date.now()||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)||!/^\+?\d{8,15}$/.test(p.nomorWa)||!Number.isInteger(p.jumlahBawahan)||p.jumlahBawahan<(req.requiresSubordinates?1:0)||p.jumlahBawahan>1000000||form.getAll("consent").length!==1||form.get("consent")!=="yes")throw Error("Periksa kembali identitas dan persetujuan.");
+  if(!req||!/^\d{16}$/.test(p.nik)||!/^\d{4}-\d{2}-\d{2}$/.test(p.tanggalLahir)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==p.tanggalLahir||date.getTime()>Date.now()||! /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(p.email)||!/^\+?\d{8,15}$/.test(p.nomorWa)||!Number.isInteger(p.jumlahBawahan)||p.jumlahBawahan<(req.requiresSubordinates?1:0)||p.jumlahBawahan>1000000||form.getAll("consent").length!==1||form.get("consent")!=="yes")throw Error("Periksa kembali identitas dan persetujuan.");
   return {...p,...req};
 }
 export function validSignature(bytes,mime,kind) {

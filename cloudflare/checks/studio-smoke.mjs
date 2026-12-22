@@ -439,6 +439,7 @@ try{
  // Exercise the real registration Worker with a fresh private SQLite/R2 fixture.
  db.exec(readFileSync(new URL("../registration/migrations/0001_registration.sql",import.meta.url),"utf8"));
  db.exec(readFileSync(new URL("../registration/migrations/0002_program_status.sql",import.meta.url),"utf8"));
+ db.exec(readFileSync(new URL("../registration/migrations/0003_registration_notifications.sql",import.meta.url),"utf8"));
  db.exec("UPDATE registration_program_status SET paused=0 WHERE program<>'Petugas P3K'");
  const privateFiles=new Map();
  registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,FILES:{

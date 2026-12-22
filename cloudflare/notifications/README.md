@@ -1,0 +1,9 @@
+# Notifikasi pendaftaran — paket gratis
+
+Migrasi `cloudflare/registration/migrations/0003_registration_notifications.sql` membuat antrean saat perubahan atomik status `uploading → submitted`. Tidak ada backfill, tidak ada nama, NIK, dokumen, atau alamat email tambahan yang disalin ke antrean. Status pengiriman tersedia pada detail pendaftaran di CMS.
+
+Worker terpisah `solusi-sertifikat-notifications` berjalan setiap 2 menit tanpa HTTP endpoint publik. Binding Cloudflare `EMAIL` dibatasi hanya ke alamat admin terverifikasi, dan menggunakan subdomain pengirim terisolasi `notifikasi.solusi-sertifikat.com`, bukan mengubah MX utama. Deploy dari folder ini dengan Wrangler; konfigurasi tercatat pada `wrangler.toml`. Provider acceptance tidak sama dengan konfirmasi inbox.
+
+Cloudflare Free hanya mendukung verified destinations. Relay peserta opsional menggunakan Google Apps Script `gmail-relay.gs` dan MailApp akun pemilik; tidak perlu produk berbayar. Pemilik harus login dan menyetujui scope pengiriman email, kemudian set script property `SS_RELAY_KEY` dengan secret acak minimal 32 karakter. Deploy Web app sebagai pemilik dengan akses Anyone; HMAC SHA-256 wajib untuk semua permintaan, timestamp maksimal 5 menit, tidak ada endpoint kirim tanpa HMAC. Gunakan URL HTTPS Apps Script deployment di secret `GMAIL_RELAY_URL`, key yang sama di secret `GMAIL_RELAY_KEY` (jangan simpan di source). Relay hanya mengirim pesan konfirmasi baku, batas 25/hari, cek kuota MailApp, memakai referensi UUID sebagai idempotency key. Data yang pengirim butuhkan hanyalah alamat email, program, referensi. Selama secret belum disetel, status peserta tetap pending dan pendaftaran tetap berjalan.
+
+Worker berjalan independen dari proses penerimaan berkas. Kegagalan email tidak mengubah status pendaftaran; pengiriman ambigu ditandai failed untuk diperiksa agar tidak mengirim ganda. Jangan mengulangi email ambigu tanpa memastikan status di penyedia email.

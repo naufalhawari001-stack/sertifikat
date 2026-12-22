@@ -45,6 +45,20 @@ try{
    page.on("request",r=>{if(r.resourceType()==="script")scripts.add(new URL(r.url()).pathname)});
    for(const path of ["/","/berita/","/layanan/","/pendaftaran/","/kontak/"]){
      const response=await page.goto(host+path,{waitUntil:"domcontentloaded"});
+     if(host===base&&path==="/"){
+       const stats=await get(base+"/_ss/footer-stats");
+       if(stats.ok){
+         assert.deepEqual(Object.keys(await stats.json()).sort(),["day","month","recording","today","total","uniqueToday"]);
+         const widget=page.locator("[data-ss-footer-stats]");
+         await widget.waitFor({timeout:15000});await widget.scrollIntoViewIfNeeded();
+         await page.waitForFunction(()=>[...document.querySelectorAll("[data-ss-footer-stats] dd")].length===4&&[...document.querySelectorAll("[data-ss-footer-stats] dd")].every(x=>/\d/.test(x.textContent)),{},{timeout:15000});
+         assert.equal(await widget.getByRole("heading",{name:"Statistik pengunjung"}).count(),1);
+         await page.setViewportSize({width:390,height:844});
+         assert.ok(await widget.evaluate(el=>el.scrollWidth<=el.clientWidth+2),"Footer statistics mobile overflow");
+         await page.setViewportSize({width:1280,height:720});
+         console.log("Production aggregate footer statistics and responsive layout verified");
+       }
+     }
      if(host===base&&path==="/pendaftaran/"){
        const state=await (await get(base+"/_ss/registration-status")).json();
        const status=page.locator("main [role=status]").first();
