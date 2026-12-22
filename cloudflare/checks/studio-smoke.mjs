@@ -7,6 +7,8 @@ import {chromium} from "playwright-core";
 import {cmsAdmin} from "../cms/admin.mjs";
 import builderPublic from "../builder/public.mjs";
 import registrationWorker from "../registration/worker.mjs";
+import {registrationEditor} from "../registration/editor.mjs";
+import {exampleAdmin} from "../registration/example-media.mjs";
 
 const db=new DatabaseSync(":memory:");
 for(const file of ["cms/migrations/0001_cms.sql","cms/migrations/0002_source_snapshot.sql","builder/schema.sql"])
@@ -25,7 +27,14 @@ const server=createServer(async(req,res)=>{
   const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==="POST"?{body:Buffer.concat(parts)}:{})});
   const scoped=url.pathname==="/admin/cms"?{...env,CMS_CURRENT_USER:{role:"super_admin",email:"test@example.test"}}:env;
   let out;
-  if(url.pathname==="/health"&&registrationEnv){
+  if(registrationEnv&&url.pathname.startsWith("/admin/registration-editor/")){
+    const user={role:"super_admin",email:"test@example.test"};
+    out=url.pathname.endsWith("/example-upload")||url.pathname.endsWith("/example-preview")
+      ?await exampleAdmin(request,registrationEnv,url,user)
+      :await registrationEditor(request,registrationEnv,url,user,()=>new Response("Preview fixture"));
+  }else if(registrationEnv&&url.pathname.startsWith("/registration-example/")){
+    out=await registrationWorker.fetch(new Request("https://registration.test"+url.pathname),registrationEnv);
+  }else if(url.pathname==="/health"&&registrationEnv){
     out=await registrationWorker.fetch(new Request("https://registration.test/health"),registrationEnv);
   }else if(url.pathname==="/api/registrations"&&registrationEnv){
     const originalFetch=globalThis.fetch;
@@ -441,9 +450,10 @@ try{
  db.exec(readFileSync(new URL("../registration/migrations/0002_program_status.sql",import.meta.url),"utf8"));
  db.exec(readFileSync(new URL("../registration/migrations/0003_registration_notifications.sql",import.meta.url),"utf8"));
  db.exec(readFileSync(new URL("../registration/migrations/0004_registration_editor.sql",import.meta.url),"utf8"));
+ db.exec(readFileSync(new URL("../registration/migrations/0005_registration_examples.sql",import.meta.url),"utf8"));
  db.exec("UPDATE registration_program_status SET paused=0 WHERE program<>'Petugas P3K'");
  const privateFiles=new Map();
- registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,CMS_DB:env.CMS_DB,FILES:{
+ registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,CMS_DB:env.CMS_DB,CMS_MEDIA:mediaStore,FILES:{
    async put(key,stream){privateFiles.set(key,new Uint8Array(await new Response(stream).arrayBuffer()));},
    async delete(keys){for(const k of keys)privateFiles.delete(k);}
  },REGISTRATION_ENABLED:"true",TURNSTILE_SECRET_KEY:"fixture",TURNSTILE_SITE_KEY:"fixture",ACCESS_ISSUER:"https://fixture.invalid",ACCESS_AUD:"fixture",ADMIN_EMAILS:"test@example.test"};
@@ -578,6 +588,36 @@ try{
  assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files WHERE registration_id=? AND kind='suratSehat'").get(k3Row.id).n,1);
  console.log("K3 browser: category-dependent letter, diploma/health letter/ID/CV/photo, and independent-participant submission passed");
 
+ // Client can upload a synthetic sample without code; only publication exposes it.
+ const editorUrl=origin+"/admin/registration-editor/programs?program="+encodeURIComponent("Ahli K3 Umum");
+ await page.goto(editorUrl);
+ const editKtp=page.locator(".reg-edit .item").filter({has:page.locator('input[data-key="id"][value="ekTP"]')});
+ await editKtp.locator("[data-example-file]").setInputFiles({name:"synthetic.png",mimeType:"image/png",buffer:testPNG});
+ await editKtp.locator("[data-example-confirm]").check();
+ await editKtp.getByRole("button",{name:"Unggah gambar contoh"}).click();
+ await editKtp.getByText("Gambar berhasil diunggah.",{exact:false}).waitFor();
+ const imageRef=await editKtp.locator('input[data-key="exampleImage"]').inputValue();
+ assert.match(imageRef,/^[a-f0-9-]+\.jpg$/);
+ await editKtp.locator("[data-example-thumb]").evaluate(img=>img.decode());
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
+ await page.getByRole("button",{name:"Simpan draf",exact:true}).click();
+ await page.waitForURL(editorUrl);
+ assert.equal(await editKtp.locator('input[data-key="exampleImage"]').inputValue(),imageRef);
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf"}).click();
+ await page.waitForURL(editorUrl);
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),200);
+ await page.goto(origin+"/registration-fixture?fixtureOpen=1&program="+encodeURIComponent("Ahli K3 Umum"));
+ const publicKtp=upload.locator(".upload-field").filter({has:page.locator('input[name="ekTP"]')});
+ await publicKtp.locator("summary").click();
+ await publicKtp.locator(".sample-expanded .custom-example").evaluate(img=>img.decode());
+ assert.equal(await publicKtp.locator(".sample-expanded .custom-example").getAttribute("src"),"/registration-example/"+imageRef);
+ await page.goto(editorUrl);
+ await editKtp.getByRole("button",{name:"Gunakan ilustrasi bawaan"}).click();
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf"}).click();
+ await page.waitForURL(editorUrl);
+ assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
+ console.log("Client example image: upload, metadata stripping, private draft, publication, custom public illustration and fallback removal passed.");
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
