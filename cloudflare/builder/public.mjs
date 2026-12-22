@@ -1,4 +1,4 @@
-import {recordVisit,VISIT_SCRIPT} from "./analytics-collector.mjs";
+import {recordVisit,recordLive,VISIT_SCRIPT} from "./analytics-collector.mjs";
 export {recordVisit};
 import {canvasData} from "./cms-data.mjs";
 import {INTERACTION_SCRIPT} from "./interactions.mjs";
@@ -70,10 +70,10 @@ export default {async fetch(request,env){
   }catch{return empty(503)}
  }
  if(path==="/_ss/visit.js"&&request.method==="GET")return new Response(JS,{headers:{...common,"Content-Type":"application/javascript; charset=utf-8","Cache-Control":"public, max-age=3600"}});
- if(path==="/_ss/visit"){
+ if(path==="/_ss/visit"||path==="/_ss/live"){
   if(request.method!=="POST")return empty(405);
   if(!env.CMS_DB||!shouldCount(request))return empty(403);
-  try{await recordVisit(env.CMS_DB,request,env.ASSETS)}catch{} // Analytics must never break website.
+  try{if(path==="/_ss/live")await recordLive(env.CMS_DB,request);else await recordVisit(env.CMS_DB,request,env.ASSETS)}catch{} // Analytics must never break website.
   return empty();
  }
  if(path.startsWith("/_ss/"))return empty(404);

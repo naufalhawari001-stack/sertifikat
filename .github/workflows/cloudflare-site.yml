@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feat/cloudflare-total-migration]
-    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "cloudflare/builder/public.mjs", "cloudflare/builder/analytics-collector.mjs", "cloudflare/cms/migrations/0005_analytics_details.sql", "scripts/apply_cms_analytics.py", "scripts/cloudflare_builder_beacon.py", "cloudflare/builder/article.mjs", "cloudflare/builder/rich.mjs", "cloudflare/builder/model.mjs", "cloudflare/builder/canvas-model.mjs", "cloudflare/builder/canvas-render.mjs", "cloudflare/builder/experience-model.mjs", "cloudflare/builder/cms-data.mjs", "cloudflare/builder/interactions.mjs", "cloudflare/builder/design.mjs", "cloudflare/builder/render.mjs", "cloudflare/builder/media.mjs", "scripts/production_export.py", "components/RegistrationForm.tsx", "components/Header.tsx", "components/Footer.tsx", "components/CloudflareGlobalDesign.tsx", "cloudflare/builder/site-settings.mjs"]
+    paths: [".github/workflows/cloudflare-site.yml", "cloudflare/site/**", "cloudflare/builder/public.mjs", "cloudflare/builder/analytics-collector.mjs", "cloudflare/cms/migrations/0005_analytics_details.sql", "cloudflare/cms/migrations/0006_analytics_realtime.sql", "scripts/apply_cms_analytics.py", "scripts/cloudflare_builder_beacon.py", "cloudflare/builder/article.mjs", "cloudflare/builder/rich.mjs", "cloudflare/builder/model.mjs", "cloudflare/builder/canvas-model.mjs", "cloudflare/builder/canvas-render.mjs", "cloudflare/builder/experience-model.mjs", "cloudflare/builder/cms-data.mjs", "cloudflare/builder/interactions.mjs", "cloudflare/builder/design.mjs", "cloudflare/builder/render.mjs", "cloudflare/builder/media.mjs", "scripts/production_export.py", "components/RegistrationForm.tsx", "components/Header.tsx", "components/Footer.tsx", "components/CloudflareGlobalDesign.tsx", "cloudflare/builder/site-settings.mjs"]
 permissions:
   contents: read
 concurrency:
@@ -106,14 +106,32 @@ jobs:
           with urllib.request.urlopen(req("/_ss/visit.js"),timeout=20) as r:
               assert "javascript" in r.headers.get("Content-Type","")
               script=r.read()
-              assert b"/_ss/visit" in script and b"ss-analytics-pref-v1" in script
+              assert b"/_ss/visit" in script and b"/_ss/live" in script and b"ss-analytics-pref-v1" in script and b"__name(" not in script
           for path in ["/halaman/unpublished-probe","/_ss/unknown","/cms-media/12345678-1234-4123-8123-123456789abc.jpg"]:
               try: urllib.request.urlopen(req(path),timeout=20)
               except urllib.error.HTTPError as exc: assert exc.code==404,(path,exc.code)
               else: raise RuntimeError("Unpublished or unknown endpoint unexpectedly served")
-          try: urllib.request.urlopen(req("/_ss/visit",method="POST",headers={"Origin":"https://invalid.example"}),timeout=20)
-          except urllib.error.HTTPError as exc: assert exc.code==403
-          else: raise RuntimeError("Cross origin analytics accepted")
+          for endpoint in ["/_ss/visit","/_ss/live"]:
+              try: urllib.request.urlopen(req(endpoint,method="POST",headers={"Origin":"https://invalid.example"}),timeout=20)
+              except urllib.error.HTTPError as exc: assert exc.code==403
+              else: raise RuntimeError("Cross origin analytics accepted")
           print("Builder public boundary and privacy smoke passed; no synthetic visits recorded.")
           PY
-
+      - name: Verify canonical production after deployment
+        working-directory: cloudflare/checks
+        run: |
+          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          timeout 720s node live.mjs
+          node --input-type=module - <<'NODE'
+          import assert from "node:assert/strict";
+          const script=await fetch("https://www.solusi-sertifikat.com/_ss/visit.js?v=4",{cache:"no-store",signal:AbortSignal.timeout(20000)});
+          assert.equal(script.status,200);
+          const body=await script.text();
+          assert.match(body,/\/_ss\/live/);
+          assert.doesNotMatch(body,/__name\s*\(/);
+          console.log("Canonical production visitor script verified.");
+          // No cookies or credentials are provided; this never logs out an actual user.
+          const logout=await fetch("https://solusi-sertifikat-registration.naufalhawari001.workers.dev/cdn-cgi/access/logout",{redirect:"manual",signal:AbortSignal.timeout(20000)});
+          assert.ok([200,302,303,307,308].includes(logout.status),"Access logout endpoint: "+logout.status);
+          console.log("Anonymous Cloudflare logout endpoint verified.");
+          NODE
