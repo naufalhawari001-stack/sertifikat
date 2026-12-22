@@ -61,8 +61,21 @@ try{
        console.log("Public status",await status.textContent({timeout:3000}).catch(()=>"missing"));
        const program=page.getByRole("combobox",{name:"Skema dan program"});
        await program.selectOption({label:"Pengawas Operasional Pertama (POP)"});
-       const button=page.getByRole("button",{name:state.open?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
-       if(await button.count()!==1||await button.isEnabled()!==state.open)failures.push("registration form gate mismatch");
+       const popOpen=state.programs?.["Pengawas Operasional Pertama (POP)"]??state.open;
+       const button=page.getByRole("button",{name:popOpen?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
+       await page.getByText(popOpen?"Pendaftaran dibuka":"Pendaftaran sedang ditutup",{exact:false}).first().waitFor();
+       await button.waitFor();
+       if(await button.isEnabled()!==popOpen)failures.push("registration form gate mismatch");
+       if(state.programs){
+         for(const [name,open] of Object.entries(state.programs)){
+           await program.selectOption(name);
+           await page.getByText(open?"Pendaftaran dibuka":"Pendaftaran sedang ditutup",{exact:false}).first().waitFor();
+           const next=page.getByRole("button",{name:open?"Lanjut ke formulir aman":"Pendaftaran ditutup"});
+           await next.waitFor();
+           assert.equal(await next.isEnabled(),open,name+" public gate");
+         }
+         await program.selectOption("Pengawas Operasional Pertama (POP)");
+       }
        if(await page.locator("input[name=nik],input[type=file]").count())failures.push("sensitive fields rendered on public selector");
        // PR checks may run before deployment. The site's post-deploy workflow must
        // render the new requirements, and subsequent live runs exercise them too.
@@ -119,7 +132,7 @@ try{
        assert.equal(await upload.locator('input[name="sertifikatKompetensi"]').count(),code==="POP"?0:1);
        assert.equal(await upload.locator('input[name="ijazah"]').count(),code==="POU"?0:1);
        assert.equal(await upload.locator('input[name="skJabatan"]').count(),code==="POU"?0:1);
-       assert.equal(await page.locator('input[name="nama"]').isEnabled(),health.registrationOpen);
+       assert.equal(await page.locator('input[name="nama"]').isEnabled(),(health.programs?.[program]??health.registrationOpen));
        assert.equal(await page.locator("#supervisor-field").isVisible(),code!=="POU");
        assert.equal(await page.locator('.upload-panel[hidden] input:not([disabled])').count(),0);
      }
@@ -131,10 +144,14 @@ try{
      assert.ok(await k3.locator('input[name="suratSehat"]').isVisible());
      assert.ok(await page.locator("#company-choice").isVisible());
      assert.ok(!(await k3.locator('input[name="suratKerja"]').isVisible()));
-     if(health.registrationOpen){
+     if(health.programs?.["Ahli K3 Umum"]??health.registrationOpen){
        await page.locator("#company-choice").selectOption("yes");
        assert.equal(await k3.locator('input[type="file"]:not([disabled])').count(),6);
        assert.ok(await k3.locator('input[name="suratKerja"]').isVisible());
+     }
+     if(health.programs){
+       await select.selectOption("Petugas P3K");
+       assert.equal(await page.locator('input[name="nama"]').isEnabled(),health.programs["Petugas P3K"]);
      }
      console.log("Canonical secure registration upload schemas: POP 17, POM 18, POU 16; K3 5/6; BR-01–BR-08 and production guard verified without submission");
    }finally{await page.close()}

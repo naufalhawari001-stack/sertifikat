@@ -9,6 +9,8 @@ const origin="https://pendaftaran.solusi-sertifikat.com";
 function envFixture(){
   const db=new DatabaseSync(":memory:");
   db.exec(readFileSync(new URL("./migrations/0001_registration.sql",import.meta.url),"utf8"));
+  db.exec(readFileSync(new URL("./migrations/0002_program_status.sql",import.meta.url),"utf8"));
+  db.exec("UPDATE registration_program_status SET paused=0");
   function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
   const DB={prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}}};
   const objects=new Map();let failure=false;
@@ -126,6 +128,44 @@ test("RBAC with verified OTP claims: create, log in, role changes, CSRF, disable
   assert.equal((await read(base+"/articles",newJWT)).status,200);
   assert.ok(db.prepare("SELECT last_login FROM cms_users WHERE email=?").get(newEmail).last_login);
   assert.equal((await read("/admin",newJWT)).status,403);
+  // Individual registration controls are independent; only registration writers can change them.
+  const programRoute="/admin/program-status",p3k="Petugas P3K";
+  db.exec("UPDATE registration_guard SET manual_pause=0; UPDATE registration_program_status SET paused=1");
+  const health=async()=>await (await worker.fetch(new Request(origin+"/health"),env)).json();
+  assert.equal((await health()).registrationOpen,false);
+  assert.equal((await post(programRoute,newJWT,{program:POP,action:"open"})).status,403);
+  assert.equal((await post(programRoute,root,{program:POP,action:"open"},"https://evil.test")).status,403);
+  assert.equal((await post(programRoute,root,{program:"Program tidak dikenal",action:"open"})).status,400);
+  assert.equal((await post(programRoute,root,{program:POP,action:"delete"})).status,400);
+  assert.equal((await post(programRoute,root,{program:POP,action:"open"})).status,303);
+  assert.equal((await post(programRoute,root,{program:K3_UMUM,action:"open"})).status,303);
+  assert.equal((await health()).programs[POP],true);
+  assert.equal((await health()).programs[K3_UMUM],true);
+  assert.equal((await health()).programs[p3k],false);
+  assert.equal((await post(programRoute,root,{program:POP,action:"open"})).status,303);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_audit WHERE action=?").get("program:open:"+POP).n,1);
+  const panel=await (await read("/admin",root)).text();
+  assert.match(panel,/Buka \/ tutup pendaftaran per program/);
+  assert.match(panel,/data-registration-program="Petugas P3K"/);
+  assert.match(panel,/Riwayat pengaturan pendaftaran/);
+  assert.equal((await post(programRoute,root,{program:POP,action:"close"})).status,303);
+  assert.equal((await health()).programs[POP],false);
+  assert.equal((await health()).programs[K3_UMUM],true);
+  assert.equal((await post(base+"/users/edit",root,{email:newEmail,name:"Uji Administrator",role:"administrator"})).status,303);
+  const writerJWT=await jwt(newEmail,now+3);
+  assert.equal((await read("/admin",writerJWT)).status,200);
+  assert.equal((await post(programRoute,writerJWT,{program:POP,action:"open"})).status,303);
+  assert.equal((await post("/admin/pause",writerJWT,{pause:"1"})).status,403);
+  assert.equal((await post("/admin/pause",root,{pause:"1"})).status,303);
+  assert.equal((await health()).registrationOpen,false);
+  assert.equal(db.prepare("SELECT paused FROM registration_program_status WHERE program=?").get(K3_UMUM).paused,0);
+  assert.equal((await post("/admin/pause",root,{pause:"0"})).status,303);
+  assert.equal((await health()).programs[K3_UMUM],true);
+  db.prepare("INSERT INTO cms_role_permissions(role,permission,enabled) VALUES('administrator','registration.write',0)").run();
+  assert.equal((await post(programRoute,writerJWT,{program:POP,action:"close"})).status,403);
+  assert.ok(!(await (await read("/admin",writerJWT)).text()).includes('action="/admin/program-status"'));
+  assert.equal((await post(base+"/users/edit",root,{email:newEmail,name:"Uji Editor",role:"editor"})).status,303);
+
   assert.equal((await post(base+"/users/edit",newJWT,{email:newEmail,name:"Eskalasi",role:"administrator"})).status,403);
   assert.equal((await post(base+"/users/edit",root,{email:newEmail,name:"CSRF",role:"administrator"},"https://attacker.example")).status,403);
   assert.equal((await post(base+"/users/status",root,{email:"admin@example.test",action:"disable"})).status,409);
@@ -343,4 +383,43 @@ test("Ahli K3 Umum has the seven supplied requirements and conditional company l
     assert.equal(objects.size,11);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,2);
   }finally{globalThis.fetch=old;db.close();}
+});
+
+
+test("additive migration preserves existing choices and seeds all five safely",()=>{
+ const db=new DatabaseSync(":memory:");
+ db.exec(readFileSync(new URL("./migrations/0001_registration.sql",import.meta.url),"utf8"));
+ const migration=readFileSync(new URL("./migrations/0002_program_status.sql",import.meta.url),"utf8");
+ db.exec(migration);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_program_status WHERE paused=1").get().n,5);
+ db.prepare("UPDATE registration_program_status SET paused=0 WHERE program=?").run(POP);
+ db.exec(migration);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_program_status WHERE paused=0").get().n,1);
+ assert.equal(db.prepare("SELECT manual_pause FROM registration_guard").get().manual_pause,1);
+});
+
+test("mixed availability blocks closed program directly and rechecks atomically at reservation",async()=>{
+ const {env,db,objects}=envFixture();
+ db.exec("UPDATE registration_guard SET manual_pause=0; UPDATE registration_program_status SET paused=1");
+ db.prepare("UPDATE registration_program_status SET paused=0 WHERE program=?").run(K3_UMUM);
+ const health=async()=>await (await worker.fetch(new Request(origin+"/health"),env)).json();
+ assert.equal((await health()).programs[POP],false);
+ assert.equal((await health()).programs[K3_UMUM],true);
+ assert.match(await (await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(POP)),env)).text(),/fieldset id="personal" disabled/);
+ assert.match(await (await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env)).text(),/fieldset id="personal" >/);
+ const old=globalThis.fetch;
+ globalThis.fetch=async()=>Response.json({success:true,hostname:env.PUBLIC_HOST,action:"registration"});
+ try{
+  assert.equal((await worker.fetch(request(form(POP)),env)).status,503);
+  assert.equal(objects.size,0);
+  assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,201);
+  assert.equal(objects.size,5);
+  const batch=env.DB.batch.bind(env.DB);
+  env.DB.batch=async stmts=>{db.prepare("UPDATE registration_program_status SET paused=1 WHERE program=?").run(K3_UMUM);return batch(stmts)};
+  assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,503);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,1);
+  assert.equal(objects.size,5);
+  assert.equal((await health()).registrationOpen,false);
+  assert.equal((await health()).registrationReady,true);
+ }finally{globalThis.fetch=old}
 });
