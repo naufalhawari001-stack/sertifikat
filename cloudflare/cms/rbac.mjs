@@ -112,7 +112,7 @@ export function restrictUI(response,user,url){
  const articlePage=feature==="articles";
  const canWrite=has(user,current+".write"),canPublish=has(user,current+".publish");
  return new HTMLRewriter()
- .on("[data-permission-menu]",{element(e){const m=e.getAttribute("data-permission-menu");if(!canRead(menuFeature[m]||m)||(user.role==="author"&&m==="media"))e.remove()}})
+ .on("[data-permission-menu]",{element(e){const m=e.getAttribute("data-permission-menu");if(!canRead(menuFeature[m]||(m?.startsWith("registration-")?"registration":m))||(user.role==="author"&&m==="media"))e.remove()}})
  .on("a[href]",{element(e){
   const href=e.getAttribute("href");let target;try{target=new URL(href,url)}catch{return}
   if(target.origin!==url.origin||!target.pathname.startsWith("/admin"))return;

@@ -20,6 +20,15 @@ export default {async fetch(request,env){
     const script=u.pathname.endsWith(".js");
     return new Response(script?FOOTER_JS:FOOTER_CSS,{headers:{"Content-Type":script?"application/javascript; charset=utf-8":"text/css; charset=utf-8","Cache-Control":"public, max-age=3600","X-Robots-Tag":"noindex","X-Content-Type-Options":"nosniff"}});
   }
+  if(u.pathname==="/_ss/registration-content"){
+    const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"};
+    if(request.method!=="GET")return new Response(null,{status:405,headers});
+    try{
+      const r=await env.REGISTRATION.fetch("https://solusi-sertifikat-registration.naufalhawari001.workers.dev/registration-content",{redirect:"manual"});
+      if(r.ok){const content=await r.json();if(content.page&&Array.isArray(content.programs))return Response.json({page:Object.fromEntries(["brand","title","intro","button","headerColor","accentColor","background"].map(k=>[k,content.page[k]])),programs:content.programs.map(p=>({id:p.id,name:p.name,scheme:p.scheme,eligibility:p.eligibility,warning:p.warning,documents:p.documents?.map(d=>({label:d.label,required:d.required,companyOnly:d.companyOnly})),open:!staging&&p.open===true}))},{headers});}
+    }catch{}
+    return new Response(null,{status:503,headers});
+  }
   if(u.pathname==="/_ss/registration-status"){
     const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex"};
     if(request.method!=="GET")return new Response(null,{status:405,headers});

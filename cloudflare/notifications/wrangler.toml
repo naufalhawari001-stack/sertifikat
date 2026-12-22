@@ -11,7 +11,7 @@ database_id = "ed9cb1e9-3f2d-4831-8960-89c75dfdbcdb"
 
 [[send_email]]
 name = "EMAIL"
-destination_address = "naufalhawari001@gmail.com"
+# Free plan enforces verified destination addresses; sender remains restricted.
 allowed_sender_addresses = ["pendaftaran@notifikasi.solusi-sertifikat.com"]
 
 [triggers]

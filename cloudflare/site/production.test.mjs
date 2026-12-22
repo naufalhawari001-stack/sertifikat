@@ -83,3 +83,5 @@ test("footer stats occupy the existing fifth column and retain text-only counter
  for(const name of ["today","month","total","uniqueToday"])assert.ok(box.innerHTML.includes('data-stat="'+name+'"'));
  assert.equal(typeof onIntersect,"function");
 });
+
+test("published registration landing receives public content only and staging remains closed",async()=>{for(const host of ["www.solusi-sertifikat.com","solusi-sertifikat-site.naufalhawari001.workers.dev"]){const r=await site.fetch(new Request("https://"+host+"/_ss/registration-content",{headers:{Cookie:"secret"}}),{REGISTRATION:{fetch:async(url,init)=>{assert.equal(new URL(url).pathname,"/registration-content");assert.deepEqual(init,{redirect:"manual"});return Response.json({page:{title:"Edited",private:"no"},programs:[{id:"custom",name:"New",open:true,private:"no",documents:[{label:"Document",private:"no"}]}],mail:{adminEmail:"private@test.com"}})}}});const data=await r.json();assert.equal(data.page.title,"Edited");assert.equal(data.programs[0].open,host.startsWith("www."));assert.doesNotMatch(JSON.stringify(data),/private/);}});
