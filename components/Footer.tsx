@@ -110,7 +110,7 @@ export default function Footer({settings}:{settings?:FooterSettings}={}) {
             </div>
 
             {/* KOLOM 5: STATISTIK PENGUNJUNG (SUDAH DIPASANG) */}
-            <div className="md:col-span-2 lg:col-span-1 mt-8 lg:mt-0">
+            <div data-ss-stats-slot="" className="min-w-0">
                 <VisitorCounter />
             </div>
 

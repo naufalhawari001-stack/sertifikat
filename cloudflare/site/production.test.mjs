@@ -1,6 +1,8 @@
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import test from "node:test";
+import {runInNewContext} from "node:vm";
+import {FOOTER_JS} from "./footer-stats.mjs";
 import assert from "node:assert/strict";
 import {trainingSchemes} from "../../lib/training-registration.ts";
 import site from "./production.mjs";
@@ -62,9 +64,22 @@ test("footer widget honors the CMS inline-only style policy and does not relax C
    const response=await site.fetch(new Request("https://www.solusi-sertifikat.com/"),{ASSETS:{fetch:()=>new Response("<html><head></head><body><footer></footer></body></html>",{headers})}});
    assert.equal(response.headers.get("Content-Security-Policy"),csp);
    const html=await response.text();
-   assert.match(html,/<script defer src="\/_ss\/footer-stats.js"><\/script>/);
+   assert.match(html,/<script defer src="\/_ss\/footer-stats.js\?v=2"><\/script>/);
    if(csp){assert.match(html,/<style>\s*\.ss-footer-stats/);assert.doesNotMatch(html,/<link rel="stylesheet"/)}
-   else assert.match(html,/<link rel="stylesheet" href="\/_ss\/footer-stats.css">/);
+   else assert.match(html,/<link rel="stylesheet" href="\/_ss\/footer-stats.css\?v=2">/);
   }
  }finally{if(old===undefined)delete globalThis.HTMLRewriter;else globalThis.HTMLRewriter=old}
+});
+
+test("footer stats occupy the existing fifth column and retain text-only counters",()=>{
+ const appendTargets=[], nodes={}, heading={textContent:"Hubungi"};
+ const box={dataset:{},setAttribute(){},classList:{add(){}},isConnected:true,querySelector(selector){return nodes[selector]??=( {textContent:""} );}};
+ const slot={append(element){appendTargets.push(element)}};
+ const footer={querySelector(selector){assert.equal(selector,"[data-ss-stats-slot]");return slot},append(){throw Error("Stats escaped the footer column")}};
+ let onIntersect; const document={readyState:"complete",body:{},querySelector(selector){return selector==="footer"?footer:null},createElement(tag){assert.equal(tag,"section");return box}};
+ runInNewContext(FOOTER_JS,{document,location:{hostname:"www.solusi-sertifikat.com"},window:{IntersectionObserver:true},setTimeout(fn){fn()},MutationObserver:class{observe(){}},IntersectionObserver:class{constructor(fn){onIntersect=fn}observe(e){assert.equal(e,box)}disconnect(){}}});
+ assert.deepEqual(appendTargets,[box]);
+ assert.match(box.innerHTML,/<h4[^>]*>Statistik Pengunjung<\/h4>/);
+ for(const name of ["today","month","total","uniqueToday"])assert.ok(box.innerHTML.includes('data-stat="'+name+'"'));
+ assert.equal(typeof onIntersect,"function");
 });

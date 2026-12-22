@@ -50,8 +50,8 @@ export default {async fetch(request,env){
   if(!staging&&request.method==="GET"&&r.ok&&r.headers.get("Content-Type")?.includes("text/html")&&typeof HTMLRewriter!=="undefined"){
     result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
     // CMS-rendered pages allow inline styles, not external stylesheets. Keep their CSP intact.
-    const style=result.headers.has("Content-Security-Policy")?'<style>'+FOOTER_CSS+'</style>':'<link rel="stylesheet" href="/_ss/footer-stats.css">';
-    return new HTMLRewriter().on("head",{element(e){e.append(style+'<script defer src="/_ss/footer-stats.js"></script>',{html:true})}}).transform(result);
+    const style=result.headers.has("Content-Security-Policy")?'<style>'+FOOTER_CSS+'</style>':'<link rel="stylesheet" href="/_ss/footer-stats.css?v=2">';
+    return new HTMLRewriter().on("head",{element(e){e.append(style+'<script defer src="/_ss/footer-stats.js?v=2"></script>',{html:true})}}).transform(result);
   }
   return result;
 }};
