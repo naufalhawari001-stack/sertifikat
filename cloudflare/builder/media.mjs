@@ -100,7 +100,7 @@ export async function mediaAdmin(request,env,actor,url,writable){
    if(!row)return fail("Media tidak ditemukan.",404);
    const link="/cms-media/"+id+"."+row.ext;
    // Keep the object, and never privatize a referenced media item.
-   stmt=db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=? AND state='published' AND "+guard+" AND NOT EXISTS(SELECT 1 FROM cms_builder_items i,json_tree(i.published_json) j WHERE j.type='text' AND j.value=?) AND NOT EXISTS(SELECT 1 FROM cms_builder_items i,json_tree(i.draft_json) j WHERE j.type='text' AND j.value=?)").bind(id,link,link);
+   stmt=db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=? AND state='published' AND "+guard+" AND NOT EXISTS(SELECT 1 FROM cms_builder_items i,json_tree(i.published_json) j WHERE j.type='text' AND j.value=?) AND NOT EXISTS(SELECT 1 FROM cms_builder_items i,json_tree(i.draft_json) j WHERE j.type='text' AND j.value=?) AND NOT EXISTS(SELECT 1 FROM cms_original_content i,json_tree(i.published_json) j WHERE j.type='text' AND j.value=?) AND NOT EXISTS(SELECT 1 FROM cms_original_content i,json_tree(i.draft_json) j WHERE j.type='text' AND j.value=?)").bind(id,link,link,link,link);
    activity="media-privatize";
   }
   const res=await db.batch([stmt,db.prepare("INSERT INTO cms_audit(actor,action,document_id,created_at) SELECT ?,?,?,? WHERE changes()=1").bind(actor,activity,id,now)]);
