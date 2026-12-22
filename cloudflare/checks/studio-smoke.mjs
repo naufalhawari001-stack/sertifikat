@@ -29,7 +29,7 @@ const server=createServer(async(req,res)=>{
   let out;
   if(registrationEnv&&url.pathname.startsWith("/admin/registration-editor/")){
     const user={role:"super_admin",email:"test@example.test"};
-    out=url.pathname.endsWith("/example-upload")||url.pathname.endsWith("/example-preview")
+    out=url.pathname.endsWith("/example-upload")||url.pathname.endsWith("/example-preview")||url.pathname.endsWith("/example-library")
       ?await exampleAdmin(request,registrationEnv,url,user)
       :await registrationEditor(request,registrationEnv,url,user,()=>new Response("Preview fixture"));
   }else if(registrationEnv&&url.pathname.startsWith("/registration-example/")){
@@ -618,6 +618,46 @@ try{
  await page.waitForURL(editorUrl);
  assert.equal((await page.request.get(origin+"/registration-example/"+imageRef)).status(),404);
  console.log("Client example image: upload, metadata stripping, private draft, publication, custom public illustration and fallback removal passed.");
+ // Pick an existing example (even after unassigning it) and a published CMS
+ // image, then reuse the same CMS source in a second program without a copy.
+ const sharedId=crypto.randomUUID(),sharedRef="cms-"+sharedId+".png";
+ db.prepare("INSERT INTO cms_builder_media(id,ext,mime,bytes,label,state,created_at,day) VALUES(?,'png','image/png',?,'Panduan KTP fiktif fixture','published',?,'2026-12-22')").run(sharedId,testPNG.length,Date.now());
+ await mediaStore.put("builder/"+sharedId+".png",testPNG);
+ const prevMediaCount=objects.size,prevExampleCount=db.prepare("SELECT COUNT(*) n FROM registration_example_media").get().n;
+ const dialog=page.locator("[data-example-dialog]");
+ const selectImage=async(row,ref,filter)=>{
+  await row.getByRole("button",{name:"Pilih dari Pustaka Media"}).click();
+  await dialog.locator('[data-library-ref="'+ref+'"]').waitFor();
+  if(filter)await dialog.locator("[data-library-search]").fill(filter);
+  await dialog.locator('[data-library-ref="'+ref+'"]').click();
+  assert.ok(await dialog.locator("[data-library-apply]").isDisabled());
+  await dialog.locator("[data-library-confirm]").check();
+  await dialog.locator("[data-library-apply]").click();
+  assert.equal(await row.locator('input[data-key="exampleImage"]').inputValue(),ref);
+  await row.locator("[data-example-thumb]").evaluate(img=>img.decode());
+ };
+ await selectImage(editKtp,imageRef);
+ await selectImage(editKtp,sharedRef,"Panduan KTP fiktif");
+ assert.equal((await page.request.get(origin+"/registration-example/"+sharedRef)).status(),404);
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf"}).click();
+ await page.waitForURL(editorUrl);
+ assert.equal((await page.request.get(origin+"/registration-example/"+sharedRef)).status(),200);
+ const popUrl=origin+"/admin/registration-editor/programs?program="+encodeURIComponent("Pengawas Operasional Pertama (POP)");
+ await page.goto(popUrl);
+ const popKtp=page.locator(".reg-edit .item").filter({has:page.locator('input[data-key="id"][value="ekTP"]')});
+ await selectImage(popKtp,sharedRef,"Panduan KTP fiktif");
+ await page.getByRole("button",{name:"Simpan & publikasikan semua draf"}).click();
+ await page.waitForURL(popUrl);
+ assert.equal(objects.size,prevMediaCount);assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_example_media").get().n,prevExampleCount);
+ const content=JSON.parse(db.prepare("SELECT published_json FROM registration_content").get().published_json);
+ assert.equal(content.programs.filter(p=>p.documents.some(d=>d.exampleImage===sharedRef)).length,2);
+ db.prepare("UPDATE cms_builder_media SET state='ready' WHERE id=?").run(sharedId);
+ await page.goto(origin+"/registration-fixture?fixtureOpen=1&program="+encodeURIComponent("Ahli K3 Umum"));
+ await publicKtp.locator("summary").click();
+ await publicKtp.locator(".sample-expanded .custom-example-fallback").waitFor({state:"visible"});
+ assert.equal((await page.request.get(origin+"/registration-example/"+sharedRef)).status(),404);
+ console.log("Pustaka Media: search, reuse example and published CMS asset across programs without duplicate storage, and fallback upon privatization passed.");
+
  assert.deepEqual(errors,[]);
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");

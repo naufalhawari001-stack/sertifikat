@@ -1,6 +1,6 @@
 import {rasterType} from "../builder/media.mjs";
 import {has} from "../cms/rbac.mjs";
-import {exampleRef} from "./content.mjs";
+import {exampleRef,parseExampleRef,loadContent} from "./content.mjs";
 const MAX=1048576,BUDGET=128*MAX,COUNT=250,DAILY=30;
 export const exampleAdminBase="/admin/registration-editor";
 export const examplePreviewUrl=ref=>exampleAdminBase+"/example-preview?ref="+encodeURIComponent(ref);
@@ -17,21 +17,58 @@ async function bounded(request){
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX){await reader.cancel();throw Error("Too large")}chunks.push(value)}}finally{reader.releaseLock()}
  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}return bytes;
 }
+const EXT={"image/jpeg":"jpg","image/jpg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/avif":"avif","image/bmp":"bmp"};
+const legacyPublic="EXISTS(SELECT 1 FROM cms_public_assets pa JOIN cms_documents d ON d.id=pa.doc_id WHERE pa.asset_id=a.id AND d.published_json IS NOT NULL)";
+const builderRef=row=>"cms-"+row.id+"."+row.ext;
+const migratedRef=row=>"legacy-"+row.id+"."+EXT[row.mime];
+async function lookupImage(env,ref){
+ const parsed=parseExampleRef(ref);if(!parsed)return null;
+ if(parsed.source==="example"){
+  const row=await env.DB.prepare("SELECT mime,bytes FROM registration_example_media WHERE ref=? AND state='ready'").bind(ref).first();
+  return row?{...row,objectKey:key(ref)}:null;
+ }
+ if(!env.CMS_DB)return null;
+ if(parsed.source==="cms"){
+  const row=await env.CMS_DB.prepare("SELECT id,ext,mime,bytes FROM cms_builder_media WHERE id=? AND ext=? AND state='published'").bind(parsed.id,parsed.ext).first();
+  return row&&EXT[row.mime]===parsed.ext?{...row,objectKey:"builder/"+row.id+"."+row.ext}:null;
+ }
+ const row=await env.CMS_DB.prepare("SELECT object_key,mime,bytes FROM cms_assets a WHERE a.id=? AND a.state='ready' AND "+legacyPublic).bind(parsed.id).first();
+ return row&&EXT[row.mime]===parsed.ext?{...row,objectKey:row.object_key}:null;
+}
 async function sendImage(request,env,ref,publicView){
  if(!exampleRef(ref)||!["GET","HEAD"].includes(request.method))return fail("Gambar tidak ditemukan.",404);
  if(!env.DB||!env.CMS_MEDIA)return fail("Gambar belum tersedia.",503);
- // Only a referenced illustration of an ACTIVE program in the published
- // registration JSON is exposed; draft images remain behind Access.
- const published=" AND EXISTS(SELECT 1 FROM registration_content c, json_each(c.published_json,'$.programs') p, json_each(p.value,'$.documents') d WHERE c.singleton=1 AND json_extract(p.value,'$.active')=1 AND json_extract(d.value,'$.exampleImage')=m.ref)";
- const row=await env.DB.prepare("SELECT m.ref,m.mime,m.bytes FROM registration_example_media m WHERE m.ref=? AND m.state='ready'"+(publicView?published:"")).bind(ref).first();
- if(!row)return fail("Gambar tidak ditemukan.",404);
- const obj=await (request.method==="HEAD"?env.CMS_MEDIA.head(key(ref)):env.CMS_MEDIA.get(key(ref)));
+ // A CMS image additionally has to remain published at the source; removing
+ // a program reference or privatizing media immediately stops this route.
+ if(publicView){
+  const allowed=await env.DB.prepare("SELECT 1 ok FROM registration_content c, json_each(c.published_json,'$.programs') p, json_each(p.value,'$.documents') d WHERE c.singleton=1 AND json_extract(p.value,'$.active')=1 AND json_extract(d.value,'$.exampleImage')=? LIMIT 1").bind(ref).first();
+  if(!allowed)return fail("Gambar tidak ditemukan.",404);
+ }
+ const row=await lookupImage(env,ref);if(!row)return fail("Gambar tidak ditemukan.",404);
+ const obj=await (request.method==="HEAD"?env.CMS_MEDIA.head(row.objectKey):env.CMS_MEDIA.get(row.objectKey));
  if(!obj||obj.size!==row.bytes)return fail("Gambar tidak ditemukan.",404);
- return new Response(request.method==="HEAD"?null:obj.body,{headers:{...h,"Content-Type":row.mime,"Content-Length":String(row.bytes),"Content-Disposition":"inline"}});
+ return new Response(request.method==="HEAD"?null:obj.body,{headers:{...h,"Content-Type":row.mime==="image/jpg"?"image/jpeg":row.mime,"Content-Length":String(row.bytes),"Content-Disposition":"inline"}});
+}
+async function exampleLibrary(env,user){
+ if(!has(user,"registration.write"))return fail("Akses ditolak.",403);
+ const rows=(await env.DB.prepare("SELECT ref,bytes,created_at FROM registration_example_media WHERE state='ready' ORDER BY created_at DESC,ref LIMIT 250").all()).results;
+ const {draft,published}=await loadContent(env.DB),labels=new Map();
+ for(const c of [draft,published])for(const p of c.programs)for(const d of p.documents)if(d.exampleImage&&parseExampleRef(d.exampleImage)?.source==="example"&&!labels.has(d.exampleImage))labels.set(d.exampleImage,d.label+" · "+p.name);
+ const items=rows.filter(r=>parseExampleRef(r.ref)?.source==="example").map(r=>({ref:r.ref,label:labels.get(r.ref)||"Contoh "+new Intl.DateTimeFormat("id-ID",{timeZone:"Asia/Jakarta",day:"numeric",month:"short",year:"numeric"}).format(new Date(r.created_at))+" · "+r.ref.slice(0,8),kind:"example",bytes:r.bytes}));
+ // Do not enumerate private media or participant uploads. Legacy assets must
+ // be attached to an actually published CMS document, not only migrated.
+ if(env.CMS_DB&&has(user,"media.read")){
+  const newer=(await env.CMS_DB.prepare("SELECT id,ext,mime,bytes,label FROM cms_builder_media WHERE state='published' ORDER BY created_at DESC,id LIMIT 250").all()).results;
+  const legacy=(await env.CMS_DB.prepare("SELECT id,mime,bytes FROM cms_assets a WHERE a.state='ready' AND "+legacyPublic+" AND mime IN ('image/jpeg','image/jpg','image/png','image/webp','image/gif','image/avif','image/bmp') ORDER BY id LIMIT 250").all()).results;
+  items.push(...newer.filter(r=>EXT[r.mime]===r.ext&&parseExampleRef(builderRef(r))?.source==="cms").map(r=>({ref:builderRef(r),label:r.label,kind:"cms",bytes:r.bytes})));
+  items.push(...legacy.filter(r=>EXT[r.mime]&&parseExampleRef(migratedRef(r))?.source==="legacy").map(r=>({ref:migratedRef(r),label:r.id,kind:"legacy",bytes:r.bytes})));
+ }
+ return result({items:items.map(item=>({...item,preview:examplePreviewUrl(item.ref)}))});
 }
 export const serveExample=(request,env,url)=>sendImage(request,env,url.pathname.slice("/registration-example/".length),true);
 export async function exampleAdmin(request,env,url,user){
  if(!has(user,"registration.read"))return fail("Akses ditolak.",403);
+ if(url.pathname===exampleAdminBase+"/example-library"&&request.method==="GET")return exampleLibrary(env,user);
  if(url.pathname===exampleAdminBase+"/example-preview"&&request.method==="GET")return sendImage(request,env,url.searchParams.get("ref"),false);
  if(url.pathname!==exampleAdminBase+"/example-upload"||request.method!=="POST")return fail("Tidak ditemukan.",404);
  if(!has(user,"registration.write")||request.headers.get("Origin")!==url.origin)return fail("Akses ditolak.",403);
@@ -53,10 +90,25 @@ export async function exampleAdmin(request,env,url,user){
  }catch{return fail("Unggahan belum terverifikasi. Coba lagi atau hubungi pengelola.",503)}
  return result({ref,preview:examplePreviewUrl(ref)},201);
 }
-export async function verifyExampleReferences(db,content){
- const refs=new Set(content.programs.flatMap(p=>p.documents.map(d=>d.exampleImage).filter(Boolean)));
+export async function verifyExampleReferences(env,content,previous,user){
+ // Existing references may disappear later (e.g. source media privatized);
+ // the public route suppresses them and the form restores its illustration.
+ // Verify new or changed selections, without blocking unrelated CMS edits.
+ const prior=new Map(previous?.programs.flatMap(p=>p.documents.map(d=>[JSON.stringify([p.id,d.id]),d.exampleImage]))||[]);
+ const refs=new Set(content.programs.flatMap(p=>p.documents.filter(d=>d.exampleImage&&prior.get(JSON.stringify([p.id,d.id]))!==d.exampleImage).map(d=>d.exampleImage)));
  if(!refs.size)return;
- const rows=(await db.prepare("SELECT ref FROM registration_example_media WHERE state='ready'").all()).results;
- const ready=new Set(rows.map(r=>r.ref));
- if([...refs].some(ref=>!ready.has(ref)))throw Error("Gambar contoh belum terverifikasi. Unggah kembali.");
+ const uploaded=[],builder=[],legacy=[];
+ for(const ref of refs){
+  const parsed=parseExampleRef(ref);if(!parsed)throw Error("Referensi gambar contoh tidak valid.");
+  if(parsed.source==="example")uploaded.push(ref);
+  else{
+   if(!env.CMS_DB||!has(user,"media.read"))throw Error("Tidak memiliki akses Pustaka Media.");
+   (parsed.source==="cms"?builder:legacy).push(ref);
+  }
+ }
+ const ready=new Set();
+ if(uploaded.length)for(const row of (await env.DB.prepare("SELECT ref FROM registration_example_media WHERE state='ready' AND ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(uploaded)).all()).results)ready.add(row.ref);
+ if(builder.length)for(const row of (await env.CMS_DB.prepare("SELECT id,ext,mime FROM cms_builder_media WHERE state='published' AND 'cms-'||id||'.'||ext IN (SELECT value FROM json_each(?))").bind(JSON.stringify(builder)).all()).results)if(EXT[row.mime]===row.ext)ready.add(builderRef(row));
+ if(legacy.length)for(const row of (await env.CMS_DB.prepare("SELECT id,mime FROM cms_assets a WHERE a.state='ready' AND "+legacyPublic+" AND a.id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(legacy.map(ref=>parseExampleRef(ref).id))).all()).results)if(EXT[row.mime])ready.add(migratedRef(row));
+ if([...refs].some(ref=>!ready.has(ref)))throw Error("Gambar contoh belum tersedia atau masih privat. Pilih gambar lain, atau terbitkan dahulu di Pustaka Media.");
 }

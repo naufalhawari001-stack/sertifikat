@@ -237,7 +237,7 @@ export default {
           if(user.role!=="super_admin")return response({error:"Akses ditolak."},403);
           return response({source:diagnostic.source},200);
         }
-        if([exampleAdminBase+"/example-upload",exampleAdminBase+"/example-preview"].includes(url.pathname))page=await exampleAdmin(request,scoped,url,user);
+        if([exampleAdminBase+"/example-upload",exampleAdminBase+"/example-preview",exampleAdminBase+"/example-library"].includes(url.pathname))page=await exampleAdmin(request,scoped,url,user);
         else if(url.pathname.startsWith("/admin/registration-editor/"))page=await registrationEditor(request,scoped,url,user,(content,rev)=>publicForm(url,scoped,{content,contentRevision:rev,programs:Object.fromEntries(content.programs.map(p=>[p.id,false])),open:false},true));
         else if(/^\/admin\/cms\/(users|roles|activity)(\/|$)/.test(url.pathname))page=await systemAdmin(request,scoped,user,url);
         else if(url.pathname==="/admin/cms"||url.pathname.startsWith("/admin/cms/"))page=await cmsAdmin(request,scoped,user.email,url);

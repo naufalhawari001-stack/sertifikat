@@ -11,7 +11,18 @@ export function defaultContent(){
 }
 export const getProgram=(content,id)=>content.programs.find(p=>p.id===id&&p.active);
 export const groups=content=>Array.from(new Set(content.programs.filter(p=>p.active).map(p=>p.scheme))).map(name=>({name,courses:content.programs.filter(p=>p.active&&p.scheme===name).map(p=>p.id)}));
-export const exampleRef=v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/.test(v);
+// References are namespaced identifiers, not arbitrary URLs or R2 paths.
+export function parseExampleRef(v){
+ if(typeof v!=="string")return null;
+ const uploaded=v.match(/^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(jpg|png|webp)$/);
+ if(uploaded)return {source:"example",id:uploaded[1],ext:uploaded[2]};
+ const library=v.match(/^cms-([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.(jpg|png|webp|gif)$/);
+ if(library)return {source:"cms",id:library[1],ext:library[2]};
+ const migrated=v.match(/^legacy-([a-zA-Z0-9_.-]{1,200})\.(jpg|png|webp|gif|avif|bmp)$/);
+ if(migrated)return {source:"legacy",id:migrated[1],ext:migrated[2]};
+ return null;
+}
+export const exampleRef=v=>!!parseExampleRef(v);
 export const singleEmail=v=>typeof v==="string"&&v.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(v);
 const str=(v,max,label,empty=false)=>{if(typeof v!=="string"||v.length>max||(!empty&&!v.trim())||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v))throw Error("Periksa "+label+".");return v.trim()};
 const bool=v=>v===true;
