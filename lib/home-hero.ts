@@ -4,7 +4,7 @@ const record=(value:unknown):Record<string,unknown>=>value!==null&&typeof value=
 const string=(value:unknown,max:number)=>typeof value==="string"?value.trim().slice(0,max):"";
 export function homeHeroImage(value:unknown){
  if(typeof value!=="string")return "";
- return value===ORIGINAL_HOME_BANNER||value==="/logo-ss-long.png"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(value)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(value)?value:"";
+ return value===ORIGINAL_HOME_BANNER||value==="/solusi.jpeg"||value==="/logo-ss-long.png"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(value)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(value)?value:"";
 }
 export function homeHeroLink(value:unknown){
  const s=string(value,500);if(!s)return "";
