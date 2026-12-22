@@ -31,7 +31,7 @@ const server=createServer(async(req,res)=>{
     const user={role:"super_admin",email:"test@example.test"};
     out=url.pathname.endsWith("/example-upload")||url.pathname.endsWith("/example-preview")||url.pathname.endsWith("/example-library")
       ?await exampleAdmin(request,registrationEnv,url,user)
-      :await registrationEditor(request,registrationEnv,url,user,()=>new Response("Preview fixture"));
+      :await registrationEditor(request,registrationEnv,url,user,(content,rev,program)=>new Response("Preview fixture: "+content.page.title+" / "+(program||"")));
   }else if(registrationEnv&&url.pathname.startsWith("/registration-example/")){
     out=await registrationWorker.fetch(new Request("https://registration.test"+url.pathname),registrationEnv);
   }else if(url.pathname==="/health"&&registrationEnv){
@@ -96,6 +96,23 @@ try{
  await page.getByRole("button",{name:"Buat halaman"}).click();
  const frame=page.frameLocator("#studio-preview");
  await frame.getByRole("heading",{name:"visual test",exact:true}).waitFor({timeout:12000});
+ // Simplified editor uses the actual canvas and a visual picker without losing
+ // the original form/preview and advanced editing operations.
+ assert.ok(await page.locator(".studio").evaluate(e=>e.classList.contains("studio-simple")));
+ await page.locator('[data-select-node="hero"]').click();
+ await page.locator('[data-inspector="hero"] [data-vm-open]').click();
+ await page.locator('[data-vm-search]').fill("solusi.jpeg");
+ await page.locator('[data-vm-path="/solusi.jpeg"]').click();
+ await page.getByRole("button",{name:"Gunakan gambar",exact:true}).click();
+ assert.equal(await page.locator('[name="hero_image"]').inputValue(),"/solusi.jpeg");
+ await frame.locator('img[src="https://www.solusi-sertifikat.com/solusi.jpeg"]').waitFor({state:"attached"});
+ await page.locator('[data-inspector="hero"] [data-vm-clear]').click();
+ assert.equal(await page.locator('[name="hero_image"]').inputValue(),"");
+ await page.locator('[data-select-node="page"]').click();
+ await page.getByRole("button",{name:"Editor lanjutan",exact:true}).click();
+ assert.equal(await page.locator(".studio").evaluate(e=>e.classList.contains("studio-simple")),false);
+ console.log("Simple page editor: media gallery search, selected image, real preview, clear and advanced mode passed.");
+
  await page.getByRole("button",{name:"Fokus kanvas",exact:true}).click();assert.equal(await page.locator('.studio-layers').isVisible(),false);await page.locator('[data-cms-sidebar]').waitFor();await page.getByRole("button",{name:"Tampilkan layer",exact:true}).click();assert.equal(await page.locator('.studio-layers').isVisible(),true);
 
  await page.locator("input[name=title]").fill("Judul live");
@@ -453,7 +470,12 @@ try{
  await page.getByRole("button",{name:"Tebal",exact:true}).click();
  assert.equal(await articleBody.locator("b,strong").textContent(),"Isi artikel");
  await page.getByRole("button",{name:"+ Gambar",exact:true}).click();
- await page.locator("#article-inline-image").selectOption("/logo-ss-long.png");
+ await page.locator('#article-image-controls [data-vm-open]').click();
+ await page.locator('[data-vm-search]').fill("Logo Solusi");
+ await page.locator('[data-vm-path="/logo-ss-long.png"]').click();
+ await page.getByRole("button",{name:"Gunakan gambar",exact:true}).click();
+ assert.equal(await page.locator("#article-inline-image").inputValue(),"/logo-ss-long.png");
+ await page.locator('#article-live-status').filter({hasText:'Pratinjau langsung · belum terbit'}).waitFor();
  await page.locator("#article-inline-alt").fill("Logo ilustrasi");
  await page.getByRole("button",{name:"Sisipkan gambar",exact:true}).click();
  await articleBody.getByRole("img",{name:"Logo ilustrasi",exact:true}).waitFor();
@@ -647,6 +669,15 @@ try{
  console.log("K3 browser: category-dependent letter, diploma/health letter/ID/CV/photo, and independent-participant submission passed");
 
  // Client can upload a synthetic sample without code; only publication exposes it.
+ await page.goto(origin+"/admin/registration-editor/page");
+ await page.locator('#reg-live-status').filter({hasText:'Pratinjau langsung · belum terbit'}).waitFor();
+ const titleBefore=await page.locator('input[name="title"]').inputValue();
+ await page.locator('input[name="title"]').fill("Judul pratinjau tanpa simpan");
+ await page.frameLocator('#reg-live-preview').getByText(/Judul pratinjau tanpa simpan/).waitFor();
+ assert.ok(await page.locator('#reg-live-preview').getAttribute('sandbox')==='allow-same-origin');
+ await page.goto(origin+"/admin/registration-editor/page");
+ assert.equal(await page.locator('input[name="title"]').inputValue(),titleBefore);
+ console.log("Registration live form preview uses unsaved validated settings without persisting a draft.");
  const editorUrl=origin+"/admin/registration-editor/programs?program="+encodeURIComponent("Ahli K3 Umum");
  await page.goto(editorUrl);
  const editKtp=page.locator(".reg-edit .item").filter({has:page.locator('input[data-key="id"][value="ekTP"]')});
