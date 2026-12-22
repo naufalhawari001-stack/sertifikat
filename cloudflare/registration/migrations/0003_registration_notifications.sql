@@ -10,11 +10,14 @@ CREATE TABLE IF NOT EXISTS registration_notifications (
   admin_sent_at INTEGER,
   admin_message_id TEXT,
   participant_state TEXT NOT NULL DEFAULT 'pending' CHECK(participant_state IN ('pending','sending','sent','failed')),
+  participant_attempts INTEGER NOT NULL DEFAULT 0,
+  participant_next_at INTEGER NOT NULL DEFAULT 0,
   participant_claim_at INTEGER NOT NULL DEFAULT 0,
   participant_sent_at INTEGER,
   participant_message_id TEXT
 );
 CREATE INDEX IF NOT EXISTS registration_notifications_admin ON registration_notifications(admin_state,admin_next_at);
+CREATE INDEX IF NOT EXISTS registration_notifications_participant ON registration_notifications(participant_state,participant_next_at);
 CREATE TRIGGER IF NOT EXISTS registration_notify_submitted
 AFTER UPDATE OF status ON registrations
 WHEN OLD.status='uploading' AND NEW.status='submitted'

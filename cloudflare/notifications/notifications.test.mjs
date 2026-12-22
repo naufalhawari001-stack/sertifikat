@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
-import worker,{dispatch,adminMessage,ADMIN,SENDER} from "./worker.mjs";
+import {createHmac} from "node:crypto";
+import vm from "node:vm";
+import worker,{dispatch,dispatchParticipants,adminMessage,ADMIN,SENDER} from "./worker.mjs";
 const program="Ahli K3 Umum";
 function fixture(){
  const db=new DatabaseSync(":memory:");
@@ -52,4 +54,39 @@ test("known rejection retries at bounded interval; stalled claims are flagged ra
  await dispatch(env,now+600001);
  assert.equal(db.prepare("SELECT admin_state FROM registration_notifications WHERE registration_id=?").get(id).admin_state,"failed");
  assert.equal(tries,2);
+});
+
+test("relay fail-closed until configured, authenticated single recipient, redirect restricted, no duplicate",async()=>{
+ const {db,env,registration}=fixture();const id=registration();
+ const fake=async()=>{throw new Error("unexpected fetch")};
+ assert.equal(await dispatchParticipants(env,Date.now(),fake),0);
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"pending");
+ env.GMAIL_RELAY_URL="https://script.google.com/macros/s/fixture/exec";env.GMAIL_RELAY_KEY="fixture-key-not-used-in-production-123";
+ let delivered=0;
+ const fetcher=async(url,init)=>{
+  if(init.method==="GET"){assert.equal(url,"https://script.googleusercontent.com/macros/echo?fixture=1");return Response.json({ok:true,id});}
+  const body=JSON.parse(init.body),job=JSON.parse(body.payload);
+  assert.equal(body.signature,createHmac("sha256",env.GMAIL_RELAY_KEY).update(body.payload).digest("hex"));
+  assert.deepEqual(Object.keys(job).sort(),["email","id","program","ts"]);
+  assert.equal(job.email,"private@example.test");delivered++;
+  return new Response(null,{status:302,headers:{Location:"https://script.googleusercontent.com/macros/echo?fixture=1"}});
+ };
+ assert.equal(await dispatchParticipants(env,Date.now(),fetcher),1);
+ assert.equal(await dispatchParticipants(env,Date.now(),fetcher),0);
+ assert.equal(delivered,1);assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"sent");
+ const invalid=registration();
+ await dispatchParticipants(env,Date.now(),async()=>new Response(null,{status:302,headers:{Location:"https://evil.test/leak"}}));
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(invalid).participant_state,"failed");
+});
+test("Apps Script relay verifies signature and UUID, sends fixed message once without requiring a paid plan",()=>{
+ const id=crypto.randomUUID(),key="unit-test-secret-which-is-not-production",properties=new Map([["SS_RELAY_KEY",key]]),sent=[];
+ const props={getProperty:k=>properties.get(k)||null,setProperty:(k,v)=>properties.set(k,v),getProperties:()=>Object.fromEntries(properties),deleteProperty:k=>properties.delete(k)};
+ const ctx=vm.createContext({Date,JSON,Math,Object,Array,Number,Utilities:{Charset:{UTF_8:"utf8"},computeHmacSha256Signature:(payload,k)=>[...createHmac("sha256",k).update(payload).digest()],formatDate:()=>new Date().toISOString().slice(0,10)},PropertiesService:{getScriptProperties:()=>props},LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},MailApp:{getRemainingDailyQuota:()=>100,sendEmail:o=>sent.push(o)},ContentService:{MimeType:{JSON:"json"},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})}});
+ vm.runInContext(readFileSync(new URL("./gmail-relay.gs",import.meta.url),"utf8"),ctx);
+ const payload=JSON.stringify({id,email:"controlled@example.test",program:"Ahli K3 Umum",ts:Date.now()});
+ const request=signature=>({postData:{contents:JSON.stringify({payload,signature})}});
+ assert.equal(ctx.doPost(request("not-a-valid-signature")).ok,false);assert.equal(sent.length,0);
+ const signature=createHmac("sha256",key).update(payload).digest("hex");
+ assert.equal(ctx.doPost(request(signature)).ok,true);assert.equal(ctx.doPost(request(signature)).ok,true);
+ assert.equal(sent.length,1);assert.equal(sent[0].to,"controlled@example.test");assert.match(sent[0].subject,new RegExp(id));assert.match(sent[0].body,/bukan berarti berkas sudah terverifikasi/);
 });

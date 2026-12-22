@@ -37,7 +37,49 @@ export async function dispatch(env,now=Date.now()){
  }
  return sent;
 }
+// Optional direct Gmail relay: Google Apps Script MailApp, configured only after
+// the owner authorizes the free sender. No public relay endpoint on this Worker.
+const singleEmail=v=>typeof v==="string"&&v.length<=254&&/^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(v);
+export function relayURL(env){
+ try{const u=new URL(env.GMAIL_RELAY_URL);return u.origin==="https://script.google.com"&&/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u.pathname)&&!u.search&&!u.hash&&typeof env.GMAIL_RELAY_KEY==="string"&&env.GMAIL_RELAY_KEY.length>=32?u.href:null}catch{return null}
+}
+export async function signedRelayPayload(row,key,now=Date.now()){
+ if(!reference.test(row.registration_id)||!programs.has(row.program)||!singleEmail(row.email))throw Error("Invalid participant message");
+ const payload=JSON.stringify({id:row.registration_id,program:row.program,email:row.email,ts:now});
+ const encoder=new TextEncoder(),secret=await crypto.subtle.importKey("raw",encoder.encode(key),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const signature=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",secret,encoder.encode(payload))),b=>b.toString(16).padStart(2,"0")).join("");
+ return {payload,signature};
+}
+async function sendRelay(url,body,fetcher){
+ // Apps Script ContentService returns a redirect to googleusercontent. Never
+ // forward the signed payload or credentials to a redirected origin.
+ let r=await fetcher(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(20000)});
+ if(r.status===302||r.status===303){const dest=new URL(r.headers.get("Location")||"",url);if(dest.origin!=="https://script.googleusercontent.com")throw Error("Unexpected relay redirect");r=await fetcher(dest.href,{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000)})}
+ if(!r.ok||!r.headers.get("Content-Type")?.includes("application/json"))throw Error("Relay response not confirmed");
+ return r.json();
+}
+export async function dispatchParticipants(env,now=Date.now(),fetcher=fetch){
+ const url=relayURL(env);if(!env.DB||!url)return 0;
+ const db=env.DB;
+ await db.prepare("UPDATE registration_notifications SET participant_state='failed' WHERE participant_state='sending' AND participant_claim_at<?").bind(now-10*60000).run();
+ const rows=(await db.prepare("SELECT n.registration_id,n.participant_attempts,r.program,r.email FROM registration_notifications n JOIN registrations r ON r.id=n.registration_id WHERE n.participant_state='pending' AND n.participant_next_at<=? AND r.status IN ('submitted','review','revision','verified') ORDER BY n.created_at LIMIT 5").bind(now).all()).results;
+ let sent=0;
+ for(const row of rows){
+  const claim=await db.prepare("UPDATE registration_notifications SET participant_state='sending',participant_claim_at=?,participant_attempts=participant_attempts+1 WHERE registration_id=? AND participant_state='pending' AND participant_next_at<=?").bind(now,row.registration_id,now).run();
+  if(claim.meta.changes!==1)continue;
+  let result;
+  try{result=await sendRelay(url,await signedRelayPayload(row,env.GMAIL_RELAY_KEY,now),fetcher)}catch{result=null}
+  if(result?.ok===true&&result.id===row.registration_id){
+   await db.prepare("UPDATE registration_notifications SET participant_state='sent',participant_sent_at=?,participant_message_id=? WHERE registration_id=? AND participant_state='sending'").bind(Date.now(),"gmail-relay:"+row.registration_id,row.registration_id).run();sent++;continue;
+  }
+  // The relay deduplicates via stable UUID, but an ambiguous response is flagged
+  // to avoid assuming delivery. Explicit quota exhaustion is a known rejection.
+  const retry=result?.retry===true&&row.participant_attempts<6;
+  await db.prepare("UPDATE registration_notifications SET participant_state=?,participant_next_at=? WHERE registration_id=? AND participant_state='sending'").bind(retry?"pending":"failed",now+3600000,row.registration_id).run();
+ }
+ return sent;
+}
 export default {
  async fetch(){return new Response(null,{status:404,headers:{"Cache-Control":"no-store"}})},
- async scheduled(_event,env,ctx){ctx.waitUntil(dispatch(env))}
+ async scheduled(_event,env,ctx){ctx.waitUntil(Promise.all([dispatch(env),dispatchParticipants(env)]))}
 };
