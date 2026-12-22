@@ -47,3 +47,24 @@ test("public footer shows only aggregate actual counters; staging, POST, missing
  const script=await (await site.fetch(new Request(url+".js"),{})).text();
  assert.match(script,/credentials:"omit"/);assert.doesNotMatch(script,/localStorage|document.cookie/);
 });
+
+test("footer widget honors the CMS inline-only style policy and does not relax CSP",async()=>{
+ const policy="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'";
+ const old=globalThis.HTMLRewriter;
+ globalThis.HTMLRewriter=class{
+  on(selector,handler){assert.equal(selector,"head");this.handler=handler;return this}
+  async transform(response){let addition;this.handler.element({append(html,options){assert.equal(options.html,true);addition=html}});return new Response((await response.text()).replace("</head>",addition+"</head>"),response)}
+ };
+ try{
+  for(const csp of [null,policy]){
+   const headers={"Content-Type":"text/html"};
+   if(csp)headers["Content-Security-Policy"]=csp;
+   const response=await site.fetch(new Request("https://www.solusi-sertifikat.com/"),{ASSETS:{fetch:()=>new Response("<html><head></head><body><footer></footer></body></html>",{headers})}});
+   assert.equal(response.headers.get("Content-Security-Policy"),csp);
+   const html=await response.text();
+   assert.match(html,/<script defer src="\/_ss\/footer-stats.js"><\/script>/);
+   if(csp){assert.match(html,/<style>\s*\.ss-footer-stats/);assert.doesNotMatch(html,/<link rel="stylesheet"/)}
+   else assert.match(html,/<link rel="stylesheet" href="\/_ss\/footer-stats.css">/);
+  }
+ }finally{if(old===undefined)delete globalThis.HTMLRewriter;else globalThis.HTMLRewriter=old}
+});
