@@ -32,7 +32,9 @@ export function validateContent(input){
   const documents=p.documents.map(d=>{
    const id=str(d.id,40,"ID dokumen");if(!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(id)||seen.has(id)||id.startsWith("extra"))throw Error("ID dokumen ganda atau tidak valid.");seen.add(id);
    if(!["basic","evidence"].includes(d.group)||!["image","document"].includes(d.format))throw Error("Jenis dokumen tidak valid.");
-   return {id,label:str(d.label,200,"nama dokumen"),group:d.group,format:id==="pasFoto"?"image":d.format,required:bool(d.required),companyOnly:bool(p.requiresCompanyChoice)&&bool(d.companyOnly)};
+   const exampleType=d.exampleType||"auto";if(!["auto","identity","photo","certificate","letter","cv","report","chart","document"].includes(exampleType))throw Error("Jenis contoh dokumen tidak valid.");
+   const guidance=str(d.guidance||"",500,"petunjuk unggahan",true);
+   return {id,...(exampleType!=="auto"?{exampleType}:{}),...(guidance?{guidance}:{}),label:str(d.label,200,"nama dokumen"),group:d.group,format:id==="pasFoto"?"image":d.format,required:bool(d.required),companyOnly:bool(p.requiresCompanyChoice)&&bool(d.companyOnly)};
   });
   return {id,name,scheme,active:bool(p.active),code:str(p.code||"",20,"kode",true),eligibility:p.eligibility.map(v=>str(v,450,"persyaratan")),warning:str(p.warning||"",500,"catatan",true),alternative:bool(p.alternative),requiresSubordinates:bool(p.requiresSubordinates),requiresCompanyChoice:bool(p.requiresCompanyChoice),documents};
  });

@@ -443,10 +443,11 @@ try{
  db.exec(readFileSync(new URL("../registration/migrations/0004_registration_editor.sql",import.meta.url),"utf8"));
  db.exec("UPDATE registration_program_status SET paused=0 WHERE program<>'Petugas P3K'");
  const privateFiles=new Map();
- registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,FILES:{
+ registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,CMS_DB:env.CMS_DB,FILES:{
    async put(key,stream){privateFiles.set(key,new Uint8Array(await new Response(stream).arrayBuffer()));},
    async delete(keys){for(const k of keys)privateFiles.delete(k);}
  },REGISTRATION_ENABLED:"true",TURNSTILE_SECRET_KEY:"fixture",TURNSTILE_SITE_KEY:"fixture",ACCESS_ISSUER:"https://fixture.invalid",ACCESS_AUD:"fixture",ADMIN_EMAILS:"test@example.test"};
+ await page.route("https://www.solusi-sertifikat.com/**",route=>route.fulfill({status:200,contentType:"image/png",body:testPNG}));
  await page.route(origin+"/registration-fixture**", async route=>{
    const query=new URL(route.request().url()).search;
    db.exec("UPDATE registration_guard SET manual_pause="+(new URLSearchParams(query).get("fixtureOpen")==="1"?0:1));
@@ -486,18 +487,36 @@ try{
  const pdf={name:"fixture.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-")};
  const jpg={name:"fixture.jpg",mimeType:"image/jpeg",buffer:Buffer.from([255,216,255,0])};
  assert.ok(await page.locator("input[name=nama]").isEnabled());
+ assert.ok(await page.locator(".site-header").isVisible());
+ assert.ok(await page.locator(".site-footer").getByRole("heading",{name:"Statistik Pengunjung"}).isVisible());
+ await page.locator(".site-mobile-menu > summary").click();
+ assert.ok(await page.locator(".site-mobile-menu nav").isVisible());
+ await page.locator(".site-mobile-menu > summary").click();
  await program.selectOption("Petugas P3K");
  assert.ok(await page.locator("input[name=nama]").isDisabled());
  assert.match(await page.locator("#program-status").textContent(),/sedang ditutup/);
  await program.selectOption(programName("POP"));
  assert.ok(await page.locator("input[name=nama]").isEnabled());
+ const ktp=upload.locator('.upload-field').filter({has:page.locator('input[name="ekTP"]')});
+ await ktp.locator("summary").click();
+ assert.ok(await ktp.locator(".sample-expanded").isVisible());
+ assert.match(await ktp.locator(".sample-expanded").textContent(),/CONTOH FIKTIF/);
+ await ktp.locator('input[type="file"]').setInputFiles({name:"contoh-sintetis.png",mimeType:"image/png",buffer:testPNG});
+ assert.ok(await ktp.locator(".file-preview").isVisible());
+ await ktp.locator(".preview-image").evaluate(img=>img.decode());
+ assert.match(await ktp.locator(".preview-image").getAttribute("src"),/^blob:/);
+ await ktp.getByRole("button",{name:"Hapus pilihan"}).click();
+ assert.equal(await ktp.locator('input[type="file"]').evaluate(input=>input.files.length),0);
+ assert.ok(!(await ktp.locator(".file-preview").isVisible()));
  await upload.locator('input[name="br01"]').setInputFiles(pdf);
+ assert.match(await upload.locator(".preview-pdf:visible").getAttribute("href"),/^blob:/);
  assert.match(await page.locator("#upload-progress").textContent(),/1 \/ 17 berkas/);
  await program.selectOption(programName("POM"));
  assert.match(await page.locator("#upload-progress").textContent(),/0 \/ 18 berkas/);
  assert.match(await upload.locator('input[name="sertifikatKompetensi"]').locator("..").textContent(),/POP.*masih aktif/);
  await program.selectOption(programName("POP"));
  assert.equal(await upload.locator('input[name="br01"]').evaluate(input=>input.files.length),0);
+ assert.equal(await upload.locator(".file-preview:visible").count(),0);
  await program.selectOption(programName("POU"));
  assert.match(await page.locator("#upload-progress").textContent(),/0 \/ 16 berkas/);
  assert.match(await upload.locator('input[name="sertifikatKompetensi"]').locator("..").textContent(),/POM.*masih aktif/);
