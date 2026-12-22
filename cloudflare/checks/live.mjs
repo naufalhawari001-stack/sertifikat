@@ -95,6 +95,7 @@ try{
  // response only. This does not write to the live CMS or change the actual banner.
  if(process.env.VERIFY_HOME_HERO==="1"){
  const heroPage=await browser.newPage({viewport:{width:1280,height:720}});
+ const heroErrors=[];heroPage.on("pageerror",e=>heroErrors.push(e.message));
  try{
    const design=await (await get(base+"/_ss/design")).json();
    if(!design.site?.homeSlug){
@@ -109,6 +110,7 @@ try{
     await heroPage.setViewportSize({width:390,height:844});
     await heroPage.waitForFunction(()=>document.querySelector("[data-home-hero] img")?.currentSrc.endsWith("/neo.png"));
     assert.ok(await hero.evaluate(el=>el.scrollWidth<=innerWidth+2));
+    assert.deepEqual(heroErrors,[],"Homepage hero must hydrate without React errors");
     console.log("Homepage CMS hero: browser consumes published design, image, title, button and phone source; no live data changed");
    }
  }finally{await heroPage.close()}

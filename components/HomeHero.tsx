@@ -20,7 +20,8 @@ export default function HomeHero(){
  </picture>;
  const showCopy=hero.mode==="overlay"&&(hero.title||hero.text||hero.button);
  return <section className="w-full bg-white ss-home-hero" data-home-hero>
-  <style>{HOME_HERO_CSS}</style>
+  {/* This is a fixed stylesheet, never CMS data. Keep raw CSS identical in SSR and hydration. */}
+  <style dangerouslySetInnerHTML={{__html: HOME_HERO_CSS}} />
   <ScrollAnimationWrapper className="w-full animate-fade-in flex justify-center">
    <div className="ss-home-hero-body">
     {hero.bannerLink?<a className="ss-home-hero-link" href={hero.bannerLink}>{picture}</a>:picture}
