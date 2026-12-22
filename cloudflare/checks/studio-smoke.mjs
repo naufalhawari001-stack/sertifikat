@@ -496,7 +496,7 @@ try{
  const articlePublished=db.prepare("SELECT draft_json,published_json FROM cms_builder_items WHERE key=?").get(articleRow.key);
  assert.deepEqual(JSON.parse(articlePublished.published_json).article.rich,savedArticle.rich);
  assert.equal(articlePublished.draft_json,null);
- assert.equal(db.prepare("SELECT COUNT(*) n FROM cms_builder_media WHERE state='published'").get().n,2);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM cms_builder_media WHERE state='published'").get().n,3);
  assert.equal((await fetch(origin+inlinePath)).status,200);assert.equal((await fetch(origin+coverPath)).status,200);
  console.log("Article computer upload: cover and inline images, actual preview, private draft, atomic publish and public R2 serving passed");
  await page.setViewportSize({width:390,height:844});
