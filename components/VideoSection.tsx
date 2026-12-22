@@ -10,7 +10,7 @@ export default function VideoSection({ videos }: { videos: any[] }) {
   // Fungsi helper untuk mengambil ID Youtube dari URL
   const getYoutubeId = (url: string) => {
     if (!url) return null;
-    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|shorts\/|watch\?v=|[?&]v=)([^#&?]*).*/;
     const match = url.match(regExp);
     return (match && match[2].length === 11) ? match[2] : null;
   };
@@ -22,7 +22,8 @@ export default function VideoSection({ videos }: { videos: any[] }) {
           <div 
             key={index} 
             className="group relative h-72 rounded-xl overflow-hidden cursor-pointer shadow-lg"
-            onClick={() => setVideoUrl(item.youtubeUrl)} // KLIK DISINI BUKA POPUP
+            data-original-video={item.youtubeUrl}
+            onClick={(event) => setVideoUrl(event.currentTarget.getAttribute("data-cms-video") || item.youtubeUrl)} // KLIK DISINI BUKA POPUP
           >
             {/* Thumbnail */}
             <div className="absolute inset-0 bg-gray-200 flex items-center justify-center font-bold text-gray-400">
