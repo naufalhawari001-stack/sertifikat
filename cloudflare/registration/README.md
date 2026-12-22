@@ -17,3 +17,10 @@ Default 1 GiB total reservasi R2 aplikasi, 15 pengajuan/hari, 200/bulan, 100 adm
 
 ## Test lokal
 `node --test cloudflare/registration/registration.test.mjs` dari root repo (Node 22.13+). SQL migration, biaya akun, akses yang sah, validasi Turnstile real, UI dan pengujian end-to-end harus diverifikasi di Cloudflare staging sebelum produksi.
+
+## Pengaturan pendaftaran per program
+Migrasi `0002_program_status.sql` wajib diterapkan pada D1 pendaftaran sebelum deployment Worker versi ini. Migrasi bersifat aditif dan idempoten: lima program mewarisi pengaturan master lama pada pemasangan pertama; perubahan operator tidak ditimpa. Di produksi gunakan D1 pendaftaran yang sama, bukan database CMS atau database baru.
+
+Di dashboard CMS > Pendaftaran, Administrator dengan izin `registration.read` dan `registration.write` dapat membuka/menutup tiap program secara independen. Status efektif juga mengikuti konfigurasi keamanan dan kuota. Hanya Super Admin dapat mengubah jeda darurat global; jeda tersebut tidak mereset pilihan program. Perubahan dicatat pada `registration_audit`. Program baru tanpa baris konfigurasi tertutup secara default.
+
+Halaman publik menampilkan status per program dari Worker pendaftaran melalui service binding. API pendaftaran memeriksa status program dan memeriksanya kembali secara atomik saat reservasi berkas D1. Pengajuan yang sudah mendapat reservasi sebelum perubahan status dapat diselesaikan. Kuota, penyimpanan privat, validasi berkas, dan OTP tidak berubah.

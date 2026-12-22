@@ -1,4 +1,5 @@
 import {shouldCount} from "../builder/model.mjs";
+import {trainingSchemes} from "../../lib/training-registration.ts";
 import site from "../builder/public.mjs";
 const www="www.solusi-sertifikat.com";
 const stage="solusi-sertifikat-site.naufalhawari001.workers.dev";
@@ -18,8 +19,10 @@ export default {async fetch(request,env){
       const health=await env.REGISTRATION.fetch("https://solusi-sertifikat-registration.naufalhawari001.workers.dev/health",{redirect:"manual"});
       if(health.ok){
         const state=await health.json();
-        if(state.ok===true&&typeof state.registrationOpen==="boolean")
-          return Response.json({open:state.registrationOpen},{headers});
+        if(state.ok===true&&typeof state.registrationOpen==="boolean"){
+          const programs=Object.fromEntries(trainingSchemes.flatMap(s=>s.courses).map(name=>[name,state.registrationOpen&&state.programs?.[name]===true]));
+          return Response.json({open:Object.values(programs).some(Boolean),programs},{headers});
+        }
       }
     }catch{}
     return new Response(null,{status:503,headers});

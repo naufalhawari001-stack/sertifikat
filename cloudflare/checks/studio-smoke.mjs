@@ -25,7 +25,9 @@ const server=createServer(async(req,res)=>{
   const request=new Request(url,{method:req.method,headers:req.headers,...(req.method==="POST"?{body:Buffer.concat(parts)}:{})});
   const scoped=url.pathname==="/admin/cms"?{...env,CMS_CURRENT_USER:{role:"super_admin",email:"test@example.test"}}:env;
   let out;
-  if(url.pathname==="/api/registrations"&&registrationEnv){
+  if(url.pathname==="/health"&&registrationEnv){
+    out=await registrationWorker.fetch(new Request("https://registration.test/health"),registrationEnv);
+  }else if(url.pathname==="/api/registrations"&&registrationEnv){
     const originalFetch=globalThis.fetch;
     try{
       // Local fixture only: the actual body arrives through the browser's HTTP request.
@@ -436,6 +438,8 @@ try{
  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
  // Exercise the real registration Worker with a fresh private SQLite/R2 fixture.
  db.exec(readFileSync(new URL("../registration/migrations/0001_registration.sql",import.meta.url),"utf8"));
+ db.exec(readFileSync(new URL("../registration/migrations/0002_program_status.sql",import.meta.url),"utf8"));
+ db.exec("UPDATE registration_program_status SET paused=0 WHERE program<>'Petugas P3K'");
  const privateFiles=new Map();
  registrationEnv={PUBLIC_HOST:"registration.test",DB:env.CMS_DB,FILES:{
    async put(key,stream){privateFiles.set(key,new Uint8Array(await new Response(stream).arrayBuffer()));},
@@ -479,6 +483,11 @@ try{
  await page.goto(origin+"/registration-fixture?fixtureOpen=1&program="+encodeURIComponent(programName("POP")));
  const pdf={name:"fixture.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-")};
  const jpg={name:"fixture.jpg",mimeType:"image/jpeg",buffer:Buffer.from([255,216,255,0])};
+ assert.ok(await page.locator("input[name=nama]").isEnabled());
+ await program.selectOption("Petugas P3K");
+ assert.ok(await page.locator("input[name=nama]").isDisabled());
+ assert.match(await page.locator("#program-status").textContent(),/sedang ditutup/);
+ await program.selectOption(programName("POP"));
  assert.ok(await page.locator("input[name=nama]").isEnabled());
  await upload.locator('input[name="br01"]').setInputFiles(pdf);
  assert.match(await page.locator("#upload-progress").textContent(),/1 \/ 17 berkas/);
