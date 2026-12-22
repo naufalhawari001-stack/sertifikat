@@ -16,12 +16,12 @@ export function safeLink(v){
  try{const u=new URL(s);return u.protocol==="https:"&&!u.username&&!u.password?u.href:""}catch{return ""}
 }
 export const safeColor=(v,fallback)=>/^#[0-9a-f]{6}$/i.test(v||"")?v:fallback;
-export const safeImage=v=>typeof v==="string"&&(v==="/logo-ss-long.png"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(v)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(v))?v:"";
+export const safeImage=v=>typeof v==="string"&&(v==="/logo-ss-long.png"||v==="/neo.png"||/^\/cms-media\/[0-9a-f-]{36}\.(jpg|png|webp|gif)$/.test(v)||/^\/migrated-media\/[a-zA-Z0-9_.-]{1,220}\.(?:jpg|jpeg|png|webp|gif|avif|bmp)$/i.test(v))?v:"";
 const link=(f,p)=>({label:str(f.get(p+"label"),80),href:safeLink(f.get(p+"href"))});
 const links=(f,p,n)=>Array.from({length:n},(_,i)=>link(f,p+i+"_")).filter(x=>x.label&&x.href);
 export const defaultSite=()=>({brand:"Solusi Sertifikat",logo:"/logo-ss-long.png",primary:"#172b52",accent:"#0d7490",background:"#ffffff",headerNote:"",footerText:"Kami adalah mitra terpercaya Anda dalam mengurus segala kebutuhan legalitas.",footerLinks:legacyFooter(),menu:legacyMenu(),overrides:defaultOverrides(),tokens:defaultTokens(),symbols:[],homeSlug:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}}});
 export const defaultPage=()=>({title:"",description:"",route:"",seoTitle:"",ogTitle:"",ogDescription:"",ogImage:"",hero:{title:"",text:"",image:"",button:{label:"",href:""}},blocks:[]});
-function hero(f){return {title:str(f.get("hero_title"),160),text:str(f.get("hero_text"),1200),image:safeImage(f.get("hero_image")),button:link(f,"hero_button_"),design:parseDesign(f,"hero_")}}
+function hero(f,global=false){return {title:str(f.get("hero_title"),160),text:str(f.get("hero_text"),1200),image:safeImage(f.get("hero_image")),button:link(f,"hero_button_"),design:parseDesign(f,"hero_"),...(global?{mode:f.get("hero_mode")==="overlay"?"overlay":"banner",alt:str(f.get("hero_alt"),180),bannerLink:safeLink(f.get("hero_bannerLink")),mobile:{image:safeImage(f.get("hero_mobile_image"))}}:{})}}
 export const MAX_BLOCKS=24;
 export const BLOCK_TYPES=["text","image","split","cta","cards","faq","gallery","stats","quote","divider","canvas"];
 export function parseSite(f){
@@ -31,7 +31,7 @@ export function parseSite(f){
  const homeSlug=str(f.get("homeSlug"),80);
  if(homeSlug&&!validSlug(homeSlug))throw Error("Alamat beranda tidak valid. Pilih slug halaman yang sudah terbit.");
  const tokenValues=Object.fromEntries(Object.keys(defaultTokens()).map(k=>[k,["radius","spacing","font"].includes(k)?(f.get("token_"+k)==null?undefined:Number(f.get("token_"+k))):f.get("token_"+k)]));
- return {...s,tokens:tokens(tokenValues),symbols:cleanSymbols(f.get("site_symbols")||"[]",{safeImage,safeLink}),brand:str(f.get("brand"),100)||s.brand,logo:safeImage(f.get("logo")),primary:safeColor(f.get("primary"),s.primary),accent:safeColor(f.get("accent"),s.accent),background:safeColor(f.get("background"),s.background),headerNote:str(f.get("headerNote"),200),footerText:str(f.get("footerText"),2000),footerLinks:f.has("site_footer_json")?parseNavJson(f.get("site_footer_json"),{menu:false,safeLink}):links(f,"foot",8),menu,overrides:f.has("override_menu")?Object.fromEntries(["identity","menu","footer"].map(k=>[k,f.get("override_"+k)==="1"])):{identity:true,menu:true,footer:true},hero:hero(f),homeSlug:validSlug(homeSlug)?homeSlug:""};
+ return {...s,tokens:tokens(tokenValues),symbols:cleanSymbols(f.get("site_symbols")||"[]",{safeImage,safeLink}),brand:str(f.get("brand"),100)||s.brand,logo:safeImage(f.get("logo")),primary:safeColor(f.get("primary"),s.primary),accent:safeColor(f.get("accent"),s.accent),background:safeColor(f.get("background"),s.background),headerNote:str(f.get("headerNote"),200),footerText:str(f.get("footerText"),2000),footerLinks:f.has("site_footer_json")?parseNavJson(f.get("site_footer_json"),{menu:false,safeLink}):links(f,"foot",8),menu,overrides:f.has("override_menu")?Object.fromEntries(["identity","menu","footer"].map(k=>[k,f.get("override_"+k)==="1"])):{identity:true,menu:true,footer:true},hero:hero(f,true),homeSlug:validSlug(homeSlug)?homeSlug:""};
 }
 export const legacyRoute=v=>{const s=String(v??"").trim().replace(/\/$/,"");return /^\/(tentang-kami|kontak|daftar-klien|gallery|berita|layanan|promo|dokumen)$/.test(s)||/^\/(berita|layanan|promo|dokumen)\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s)&&s.length<=180?s:""};
 export function parsePage(f){
@@ -52,3 +52,4 @@ export function shouldCount(request){
  const ua=request.headers.get("User-Agent")||"";
  return Boolean(ua)&&!/bot|crawler|spider|headless|preview|slurp/i.test(ua);
 }
+

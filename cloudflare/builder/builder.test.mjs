@@ -97,3 +97,21 @@ test("legacy home preview distinguishes unchanged public content",()=>{
  assert.match(html,/Beranda website lama tetap aktif/);assert.match(html,/data-studio-node="menu"/);
  assert.match(html,/Pendaftaran Training &amp; Ujikom/);
 });
+
+
+test("home hero keeps original full-width image and supports editable content safely",async()=>{
+ const {homeHeroConfig,ORIGINAL_HOME_BANNER}=await import("../../lib/home-hero.ts");
+ const defaultHero=homeHeroConfig(defaultSite().hero);
+ assert.equal(defaultHero.image,ORIGINAL_HOME_BANNER);assert.equal(defaultHero.mode,"banner");assert.equal(defaultHero.alt,"Banner Promo");
+ const form=new URLSearchParams({override_menu:"0",override_footer:"0",override_identity:"0",hero_mode:"overlay",hero_image:"/neo.png",hero_mobile_image:"/logo-ss-long.png",hero_alt:"Training <aman>",hero_title:"Judul <script>",hero_text:"Deskripsi baru",hero_button_label:"Daftar",hero_button_href:"/pendaftaran",hero_bannerLink:"/layanan",hero_design_position:"right",hero_design_align:"center"});
+ const settings=parseSite(form),hero=homeHeroConfig(settings.hero);
+ assert.equal(settings.homeSlug,"");assert.deepEqual(settings.overrides,{identity:false,menu:false,footer:false});
+ assert.equal(hero.image,"/neo.png");assert.equal(hero.mobileImage,"/logo-ss-long.png");assert.equal(hero.position,"right");assert.equal(hero.align,"center");assert.deepEqual(hero.button,{label:"Daftar",href:"/pendaftaran"});
+ const preview=renderPage({title:"Beranda",blocks:[]},settings,{preview:true,home:true,legacyHome:true});
+ assert.match(preview,/data-home-hero data-studio-node="hero"/);assert.match(preview,/src="https:\/\/www.solusi-sertifikat.com\/neo.png"/);assert.match(preview,/srcset="https:\/\/www.solusi-sertifikat.com\/logo-ss-long.png"/);assert.match(preview,/Judul &lt;script&gt;/);assert.match(preview,/alt="Training &lt;aman&gt;"/);assert.match(preview,/class="ss-home-hero-cta" href="\/pendaftaran"/);
+ assert.doesNotMatch(preview,/<script>|<h1>Judul <script>/);
+ const imageOnly=renderPage({title:"Beranda"},parseSite(new URLSearchParams({...Object.fromEntries(form),hero_mode:"banner"})),{preview:true,home:true,legacyHome:true});
+ assert.doesNotMatch(imageOnly,/class="ss-home-hero-copy"|class="ss-home-hero-cta"/);
+ const unsafe=homeHeroConfig({image:"https://evil.test/a.png",mobile:{image:"//evil.test/b.png"},bannerLink:"javascript:alert(1)",button:{label:"Bad",href:"data:text/html,evil"},mode:"unknown"});
+ assert.equal(unsafe.image,ORIGINAL_HOME_BANNER);assert.equal(unsafe.mobileImage,"");assert.equal(unsafe.bannerLink,"");assert.equal(unsafe.button,null);assert.equal(unsafe.mode,"banner");
+});

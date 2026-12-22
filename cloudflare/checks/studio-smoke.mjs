@@ -342,6 +342,34 @@ try{
  assert.equal(activeDesign.site.menu.at(-1).label,"Tentang perusahaan");
  console.log("Global site settings: existing navigation, safe overrides, correct panel, dynamic links, preview, undo, draft isolation and publish passed");
 
+ // The original homepage banner is editable without activating a replacement page.
+ await page.route("https://www.solusi-sertifikat.com/neo.png",route=>route.fulfill({status:200,contentType:"image/png",body:testPNG}));
+ await page.route("https://www.solusi-sertifikat.com/logo-ss-long.png",route=>route.fulfill({status:200,contentType:"image/png",body:testPNG}));
+ await page.goto(origin+"/admin/cms/builder/edit?key=site&section=hero");
+ await frame.locator("[data-home-hero] .ss-home-hero-image").waitFor();
+ assert.equal(await frame.locator(".ss-home-hero-image").getAttribute("src"),"https://www.solusi-sertifikat.com/neo.png");
+ await page.locator('select[name="hero_mode"]').selectOption("overlay");
+ await page.locator('select[name="hero_image"]').selectOption("/logo-ss-long.png");
+ await page.locator('select[name="hero_mobile_image"]').selectOption("/neo.png");
+ await page.locator('[name="hero_title"]').fill("Hero editable fixture");
+ await page.locator('[name="hero_text"]').fill("Deskripsi dari CMS");
+ await page.locator('[name="hero_button_label"]').fill("Daftar sekarang");
+ await page.locator('[name="hero_button_href"]').fill("/pendaftaran");
+ await frame.locator("[data-home-hero]").getByRole("heading",{name:"Hero editable fixture"}).waitFor();
+ assert.equal(await frame.locator(".ss-home-hero-image").getAttribute("src"),"https://www.solusi-sertifikat.com/logo-ss-long.png");
+ await page.locator('[data-device="phone"]').click();
+ await frame.locator(".ss-home-hero-picture source").waitFor({state:"attached"});
+ assert.equal(await frame.locator(".ss-home-hero-picture source").getAttribute("srcset"),"https://www.solusi-sertifikat.com/neo.png");
+ await page.getByRole("button",{name:"Simpan draft",exact:true}).click();
+ await page.getByText("Draft tersimpan",{exact:true}).waitFor();
+ assert.notEqual((await (await fetch(origin+"/_ss/design")).json()).site.hero.title,"Hero editable fixture");
+ page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Terbitkan",exact:true}).click();
+ await page.getByText("Halaman diterbitkan",{exact:true}).waitFor();
+ const publishedHero=(await (await fetch(origin+"/_ss/design")).json()).site;
+ assert.equal(publishedHero.hero.title,"Hero editable fixture");assert.equal(publishedHero.hero.mobile.image,"/neo.png");assert.equal(publishedHero.homeSlug,"");
+ assert.deepEqual(publishedHero.overrides,{identity:false,menu:true,footer:false});
+ console.log("Original homepage hero: real full-width preview, desktop/mobile settings, draft isolation and publication passed.");
+
  // Insert an instance on a different page. Ensure only published articles appear in dynamic collection.
  const articleFixture=(title,slug)=>JSON.stringify({title,route:"/berita/"+slug,description:"Ringkasan "+title,article:{date:"2026-12-01",category:"Berita"},hero:{},blocks:[]});
  db.prepare("INSERT INTO cms_builder_items(key,kind,published_json,updated_at) VALUES('page:news-public','page',?,1)").run(articleFixture("Berita publik fixture","news-public"));
@@ -675,3 +703,4 @@ try{
  console.log("CMS workspace: persistent navigation, WYSIWYG formatting, inline image, preview, draft, publish and mobile passed");
  console.log("Visual studio: selectable canvas, inline editing, drag/drop, duplicated layers, undo/redo, responsive styles, zoom, draft and direct publish passed");
 }finally{await browser?.close();server.closeAllConnections();server.close();db.close()}
+
