@@ -1,8 +1,10 @@
 import {adminShell,shellIcon} from "./shell.mjs";
 import {esc} from "../builder/model.mjs";
 import {has} from "./rbac.mjs";
-const BASE="/admin/cms",B=BASE+"/builder",A=BASE+"/articles",number=x=>new Intl.NumberFormat("id-ID").format(Number(x)||0);
+const BASE="/admin/cms",B=BASE+"/builder",A=BASE+"/articles",R="/admin/registration-data",number=x=>new Intl.NumberFormat("id-ID").format(Number(x)||0);
 const date=x=>Number.isFinite(Number(x))?new Intl.DateTimeFormat("id-ID",{day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Jakarta"}).format(new Date(Number(x))):"—";
+const registrationStatus={submitted:"Baru masuk",review:"Sedang diperiksa",revision:"Perlu perbaikan",verified:"Terverifikasi"};
+const registrationFilter="status IN ('submitted','review','revision','verified')";
 const CSS=`
 .ss-main .dash{max-width:1550px;margin:auto}.dash .dash-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}.dash .dash-header h1{font-size:clamp(25px,2.7vw,33px);margin:0 0 4px;color:#213b51;letter-spacing:-.75px}.dash .dash-header p{font-size:13px;color:#64778d;margin:0}.dash .dash-header a{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid #dbe5ee;background:#fff;border-radius:7px;color:#2a6387;font-weight:650;font-size:12px;text-decoration:none}
 .dash .dash-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:18px}.dash .dash-metric{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #dce5ed;border-radius:9px;padding:15px;min-width:0}.dash .dash-metric-icon{width:40px;height:40px;flex:none;border-radius:9px;background:#e9f4fa;color:#216d96;display:grid;place-items:center}.dash .dash-metric:nth-child(2n) .dash-metric-icon{background:#eaf5ee;color:#277e61}.dash .dash-metric b{display:block;font-size:24px;line-height:1.05;color:#203d54;letter-spacing:-.7px;font-variant-numeric:tabular-nums}.dash .dash-metric span{display:block;color:#61788b;font-size:11px;line-height:1.3;margin-top:5px}
@@ -18,10 +20,10 @@ function status(label,active,yes,no){return '<div class="dash-status'+(!active?'
 export async function dashboardAdmin(env,guard,writable){
  const db=env.CMS_DB,user=env.CMS_CURRENT_USER;
  const read=f=>has(user,f+".read"),write=f=>has(user,f+".write"),isSuper=user?.role==="super_admin";
- const canPages=read("pages"),canArticles=read("articles"),canMedia=read("media"),canSite=read("site"),canStats=read("analytics"),canArchive=read("archive");
+ const canPages=read("pages"),canArticles=read("articles"),canMedia=read("media"),canSite=read("site"),canStats=read("analytics"),canArchive=read("archive"),canRegistration=read("registration");
  const content=[...(canArticles?[["Artikel & berita",A,"file",writable&&write("articles")?[A+"/new","Tulis artikel baru"]:null]]:[]),...(canPages?[["Halaman website",B,"layers",writable&&write("pages")?[B+"#page-create","Buat halaman baru"]:null]]:[]),...(canMedia?[["Pustaka media",B+"/media","image",null]]:[])];
  const website=canSite?[["Menu & navigasi",B+"/edit?key=site&section=menu","menu"],["Desain website",B+"/edit?key=site","settings"],["Footer",B+"/edit?key=site&section=footer","layers"],["Komponen",B+"/edit?key=site&section=symbols","layers"],["Token desain",B+"/edit?key=site&section=tokens","settings"]]:[];
- const system=[...(isSuper?[["Manajemen Pengguna",BASE+"/users","users"],["Peran & Hak Akses",BASE+"/roles","settings"]]:[]),...(read("audit")?[["Riwayat Aktivitas",BASE+"/activity","archive"]]:[]),...(read("registration")?[["Pendaftaran","/admin","users"]]:[]),...(canStats?[["Statistik kunjungan",B+"/analytics","chart"]]:[])];
+ const system=[...(isSuper?[["Manajemen Pengguna",BASE+"/users","users"],["Peran & Hak Akses",BASE+"/roles","settings"]]:[]),...(read("audit")?[["Riwayat Aktivitas",BASE+"/activity","archive"]]:[]),...(canRegistration?[["Pendaftaran","/admin","users"],["Data pendaftar",R,"users"]]:[]),...(canStats?[["Statistik kunjungan",B+"/analytics","chart"]]:[])];
  const metrics=[];
  let recentRows=[],totalArchive=0;
  const articleCondition="COALESCE(json_type(COALESCE(draft_json,published_json),'$.article'),'')='object'";
@@ -35,12 +37,28 @@ export async function dashboardAdmin(env,guard,writable){
  if(canMedia){const a=await db.prepare("SELECT COUNT(*) AS n FROM cms_assets WHERE state='ready'").first(),b=await db.prepare("SELECT COUNT(*) AS n FROM cms_builder_media WHERE state IN ('ready','published')").first();metrics.push(metric("Aset media",Number(a?.n||0)+Number(b?.n||0),"image"));}
  if(canStats){const v=await db.prepare("SELECT views FROM cms_pageviews_daily WHERE day=?").bind(new Date().toISOString().slice(0,10)).first();metrics.push(metric("Tayangan hari ini (UTC)",v?.views||0,"chart"));}
  if(canArchive){const a=await db.prepare("SELECT COUNT(*) AS n FROM cms_documents").first();totalArchive=Number(a?.n||0);metrics.push(metric("Konten arsip",totalArchive,"archive"));}
+ // The registration database is separate from CMS_DB. No registration query
+ // (including counts) is made without registration.read. The dashboard only
+ // selects the operational fields needed to summarize completed submissions.
+ let registrationPanel="";
+ if(canRegistration){
+  let body;
+  try{
+   const counts=await env.DB.prepare("SELECT COUNT(*) AS total,COUNT(CASE WHEN status='submitted' THEN 1 END) AS fresh FROM registrations WHERE "+registrationFilter).first();
+   const latest=(await env.DB.prepare("SELECT id,nama,program,status,submitted_at FROM registrations WHERE "+registrationFilter+" ORDER BY submitted_at DESC,id DESC LIMIT 5").all()).results;
+   metrics.push(metric("Total pendaftar",counts?.total,"users"),metric("Pendaftar baru",counts?.fresh,"users"));
+   body=latest.length?'<table class="dash-recent"><thead><tr><th>Nama / Program</th><th>Status</th><th>Masuk (WIB)</th></tr></thead><tbody>'+latest.map(r=>'<tr><td><a href="/admin/registrations/'+encodeURIComponent(r.id)+'">'+esc(r.nama)+'</a><small>'+esc(r.program)+'</small></td><td><span class="dash-state'+(r.status==="revision"?' draft':'')+'">'+esc(registrationStatus[r.status])+'</span></td><td>'+esc(r.submitted_at?date(r.submitted_at):"—")+'</td></tr>').join("")+'</tbody></table>':'<p class="dash-empty">Belum ada pendaftaran.</p>';
+  }catch{
+   body='<p class="dash-empty">Ringkasan pendaftaran sementara tidak tersedia. Buka Data pendaftar untuk memeriksa kembali.</p>';
+  }
+  registrationPanel=panel("Pendaftaran terbaru","users",body,[R,"Lihat semua pendaftar"]);
+ }
  const rows=recentRows.map(row=>{let data;try{data=JSON.parse(row.draft_json||row.published_json)}catch{return ""}const link=(data.article?A:B)+"/edit?key="+encodeURIComponent(row.key),state=row.draft_json?(row.published_json?"Draft + terbit":"Draft"):"Terbit";
  return '<tr><td><a href="'+esc(link)+'">'+esc(data.title||row.key.slice(5))+'</a><small>'+esc(data.article?"Artikel":"Halaman")+'</small></td><td><span class="dash-state'+(row.draft_json?' draft':'')+'">'+state+'</span></td><td>'+esc(date(row.updated_at))+'</td></tr>'}).join("");
  const settings=(canPages||canArticles||canSite||canStats||isSuper)?await db.prepare("SELECT paused,analytics_enabled FROM cms_builder_settings WHERE singleton=1").first():null;
  const states=[...(canPages||canArticles||canSite||isSuper?[status("Editor konten",writable&&settings?.paused===0&&env.BUILDER_WRITES_ENABLED==="true","Aktif","Dikunci"),status("Migrasi",guard?.migration_verified===1,"Terverifikasi","Belum terverifikasi")]:[]),...(canStats?[status("Pencatatan statistik",settings?.analytics_enabled===1,"Aktif","Dijeda")]:[])];
  const recent=rows?'<table class="dash-recent"><thead><tr><th>Judul konten</th><th>Status</th><th>Diubah</th></tr></thead><tbody>'+rows+'</tbody></table>':'<p class="dash-empty">Belum ada konten terbaru yang dapat ditampilkan.</p>';
  const left=panel("Kelola konten","file",tiles(content))+(website.length?panel("Website & desain","layers",tiles(website)):"");
- const right=(system.length?panel("Sistem & operasional","settings",tiles(system)):"")+(states.length?panel("Status sistem","check",'<div class="dash-status-grid">'+states.join("")+'</div>'):"")+panel("Halaman terakhir dikerjakan","clock",recent,canPages?[B,"Lihat semua"]:canArticles?[A,"Lihat semua"]:null)+(canArchive?panel("Arsip migrasi","archive",'<div class="dash-footer"><p>'+number(totalArchive)+' konten asli tetap tersedia dari sistem sebelumnya.</p><a href="'+BASE+'/archive">Buka arsip migrasi →</a></div>'):"");
+ const right=registrationPanel+(system.length?panel("Sistem & operasional","settings",tiles(system)):"")+(states.length?panel("Status sistem","check",'<div class="dash-status-grid">'+states.join("")+'</div>'):"")+panel("Halaman terakhir dikerjakan","clock",recent,canPages?[B,"Lihat semua"]:canArticles?[A,"Lihat semua"]:null)+(canArchive?panel("Arsip migrasi","archive",'<div class="dash-footer"><p>'+number(totalArchive)+' konten asli tetap tersedia dari sistem sebelumnya.</p><a href="'+BASE+'/archive">Buka arsip migrasi →</a></div>'):"");
  return adminShell('<div class="dash"><div class="dash-header"><div><h1>Dashboard</h1><p>Kelola konten, website, dan operasional Solusi Sertifikat.</p></div><a href="https://www.solusi-sertifikat.com" target="_blank" rel="noopener noreferrer">'+shellIcon("external")+' Lihat website</a></div>'+(metrics.length?'<div class="dash-metrics">'+metrics.join("")+'</div>':'')+'<div class="dash-grid"><div class="dash-column">'+left+'</div><div class="dash-column">'+right+'</div></div></div>',{title:"Dashboard",active:"dashboard",css:CSS});
 }

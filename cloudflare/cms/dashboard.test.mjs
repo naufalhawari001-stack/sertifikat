@@ -32,3 +32,28 @@ test("dashboard does not query or expose unauthorized recent page data, system c
   assert.match(html,/href="\/cdn-cgi\/access\/logout"/);
  }finally{f.db.close()}
 });
+
+test("registration dashboard uses the separate binding, filters unfinished submissions, limits latest rows and omits private fields",async()=>{
+ const f=fixture(),reg=new DatabaseSync(":memory:");
+ try{
+  reg.exec(readFileSync(new URL("../registration/migrations/0001_registration.sql",import.meta.url),"utf8"));
+  const insert=reg.prepare("INSERT INTO registrations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+  const states=["submitted","review","revision","verified","submitted","review","uploading","cleanup","failed"];
+  states.forEach((state,i)=>insert.run("ref-"+i,1000+i,1730000000000+i*1000,state,"test","Program <fixture "+i+">","Peserta <uji "+i+">","PRIVATE-NIK","PRIVATE-BIRTHPLACE","PRIVATE-BIRTHDATE","PRIVATE-EMAIL","PRIVATE-PHONE",0,0,0,0));
+  const queries=[],prepare=(q)=>({async first(){queries.push(q);return reg.prepare(q).get()},async all(){queries.push(q);return {results:reg.prepare(q).all()}}});
+  const env={...f.env,DB:{prepare}},url=new URL("https://cms.test/admin/cms");
+  const get=async(permissions)=>await (await cmsAdmin(new Request(url),{...env,CMS_CURRENT_USER:{role:"editor",permissions:new Set(permissions)}},"test@example.test",url)).text();
+  let html=await get(["dashboard.read","registration.read"]),main=html.match(/<main[\s\S]+?<\/main>/)[0];
+  assert.match(main,/<b>6<\/b><span>Total pendaftar/);assert.match(main,/<b>2<\/b><span>Pendaftar baru/);
+  assert.match(main,/Pendaftaran terbaru/);assert.match(main,/href="\/admin\/registration-data">Lihat semua pendaftar/);
+  assert.match(main,/Program &lt;fixture 5&gt;/);assert.match(main,/Peserta &lt;uji 5&gt;/);assert.match(main,/href="\/admin\/registrations\/ref-5"/);assert.equal((main.match(/href="\/admin\/registrations\/ref-/g)||[]).length,5);
+  assert.doesNotMatch(main,/PRIVATE-|fixture [0678]&gt;|uji [0678]&gt;/);assert.ok(main.indexOf("fixture 5&gt;")<main.indexOf("fixture 1&gt;"));
+  assert.equal(queries.length,2);assert.doesNotMatch(queries.join(" "),/\bnik\b|email|nomor_wa|tanggal_lahir|registration_files/i);
+  html=await get(["dashboard.read"]);main=html.match(/<main[\s\S]+?<\/main>/)[0];
+  assert.doesNotMatch(main,/Total pendaftar|Pendaftar baru|Pendaftaran terbaru|Data pendaftar|ref-|fixture|Peserta &lt;uji/);assert.equal(queries.length,2,"No registration queries without read permission");
+  reg.exec("DELETE FROM registrations");
+  assert.match(await get(["dashboard.read","registration.read"]),/<b>0<\/b><span>Total pendaftar/);
+  assert.match(await get(["dashboard.read","registration.read"]),/Belum ada pendaftaran/);
+  reg.close();assert.match(await get(["dashboard.read","registration.read"]),/Ringkasan pendaftaran sementara tidak tersedia/);
+ }finally{if(reg.isOpen)reg.close();f.db.close()}
+});

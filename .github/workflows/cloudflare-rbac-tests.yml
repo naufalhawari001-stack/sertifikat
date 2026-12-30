@@ -26,3 +26,4 @@ jobs:
           node analytics-smoke.mjs
           node users-smoke.mjs
           node studio-smoke.mjs
+          node --experimental-strip-types dashboard-smoke.mjs
