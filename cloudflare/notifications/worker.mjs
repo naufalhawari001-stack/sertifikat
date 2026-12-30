@@ -55,32 +55,62 @@ export async function signedRelayPayload(row,key,now=Date.now()){
  const signature=Array.from(new Uint8Array(await crypto.subtle.sign("HMAC",secret,encoder.encode(payload))),b=>b.toString(16).padStart(2,"0")).join("");
  return {payload,signature};
 }
-async function sendRelay(url,body,fetcher){
- // Apps Script ContentService returns a redirect to googleusercontent. Never
- // forward the signed payload or credentials to a redirected origin.
- let r=await fetcher(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(20000)});
- if(r.status===302||r.status===303){const dest=new URL(r.headers.get("Location")||"",url);if(dest.origin!=="https://script.googleusercontent.com")throw Error("Unexpected relay redirect");r=await fetcher(dest.href,{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000)})}
- if(!r.ok||!r.headers.get("Content-Type")?.includes("application/json"))throw Error("Relay response not confirmed");
- return r.json();
+// A failed response does not prove MailApp failed. Signed requests use a
+// stable registration UUID; the relay refuses in-flight duplicates and
+// retains sent markers for 90 days. Retry only bounded, ambiguous transport
+// failures, never unauthorized redirects or deterministic rejections.
+class RelayError extends Error {
+ constructor(code,retryable=false){super(code);this.code=code;this.retryable=retryable}
+}
+async function relayFetch(fetcher,url,init,stage){
+ try{return await fetcher(url,init)}catch{throw new RelayError(stage+"_network",true)}
+}
+export async function sendRelay(url,body,fetcher){
+ let r=await relayFetch(fetcher,url,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(30000)},"post");
+ let current=url,hops=0;
+ while([301,302,303,307,308].includes(r.status)){
+  // ContentService delivers its JSON through a Google-hosted read-only URL.
+  // Never forward the original signed body or credentials, even on 307/308.
+  if(++hops>3)throw new RelayError("redirect_limit");
+  const location=r.headers.get("Location");
+  let dest;try{dest=new URL(location||"",current)}catch{throw new RelayError("redirect_invalid")}
+  if(!location||dest.origin!=="https://script.googleusercontent.com"||dest.username||dest.password)throw new RelayError("redirect_denied");
+  current=dest.href;
+  r=await relayFetch(fetcher,current,{method:"GET",headers:{"Accept":"application/json"},redirect:"manual",signal:AbortSignal.timeout(20000)},"receipt");
+ }
+ if(!r.ok)throw new RelayError("receipt_http_"+r.status,r.status===429||r.status>=500);
+ // Proxies may omit or vary Content-Type. Only a bounded JSON object with
+ // explicit status is accepted; caller also checks the exact registration ID.
+ let text;try{text=await r.text()}catch{throw new RelayError("receipt_read",true)}
+ if(text.length>2048)throw new RelayError("receipt_oversize");
+ let result;try{result=JSON.parse(text)}catch{throw new RelayError("receipt_invalid_json",true)}
+ if(!result||typeof result!=="object"||typeof result.ok!=="boolean")throw new RelayError("receipt_invalid_shape",true);
+ return result;
 }
 export async function dispatchParticipants(env,now=Date.now(),fetcher=fetch){
  const url=relayURL(env);if(!env.DB||!url)return 0;
  const db=env.DB,settings=await mailSettings(db);if(settings.participantEnabled!==true)return 0;
  await db.prepare("UPDATE registration_notifications SET participant_state='failed' WHERE participant_state='sending' AND participant_claim_at<?").bind(now-10*60000).run();
- const rows=(await db.prepare("SELECT n.registration_id,n.participant_attempts,r.program,r.email FROM registration_notifications n JOIN registrations r ON r.id=n.registration_id WHERE n.participant_state='pending' AND n.participant_next_at<=? AND r.status IN ('submitted','review','revision','verified') ORDER BY n.created_at LIMIT 5").bind(now).all()).results;
+ const rows=(await db.prepare("SELECT n.registration_id,n.participant_attempts,n.created_at,r.program,r.email FROM registration_notifications n JOIN registrations r ON r.id=n.registration_id WHERE n.participant_state='pending' AND n.participant_next_at<=? AND r.status IN ('submitted','review','revision','verified') ORDER BY n.created_at LIMIT 5").bind(now).all()).results;
  let sent=0;
  for(const row of rows){
   const claim=await db.prepare("UPDATE registration_notifications SET participant_state='sending',participant_claim_at=?,participant_attempts=participant_attempts+1 WHERE registration_id=? AND participant_state='pending' AND participant_next_at<=?").bind(now,row.registration_id,now).run();
   if(claim.meta.changes!==1)continue;
-  let result;
-  try{result=await sendRelay(url,await signedRelayPayload(row,env.GMAIL_RELAY_KEY,now),fetcher)}catch{result=null}
+  let result,ambiguous=false;
+  try{result=await sendRelay(url,await signedRelayPayload(row,env.GMAIL_RELAY_KEY,now),fetcher)}catch(error){
+   ambiguous=error instanceof RelayError&&error.retryable;
+   // Log only bounded fixed stage/error codes; no references, URLs or payloads.
+   console.warn("Participant relay:",error instanceof RelayError?error.code:"invalid_message");
+   result=null;
+  }
   if(result?.ok===true&&result.id===row.registration_id){
    await db.prepare("UPDATE registration_notifications SET participant_state='sent',participant_sent_at=?,participant_message_id=? WHERE registration_id=? AND participant_state='sending'").bind(Date.now(),"gmail-relay:"+row.registration_id,row.registration_id).run();sent++;continue;
   }
-  // The relay deduplicates via stable UUID, but an ambiguous response is flagged
-  // to avoid assuming delivery. Explicit quota exhaustion is a known rejection.
-  const retry=result?.retry===true&&row.participant_attempts<6;
-  await db.prepare("UPDATE registration_notifications SET participant_state=?,participant_next_at=? WHERE registration_id=? AND participant_state='sending'").bind(retry?"pending":"failed",now+3600000,row.registration_id).run();
+  // The same reference is safe to retry within the relay's 90-day dedup
+  // window, including after a lost receipt. Never claim delivery without
+  // a valid matching receipt, and cap ambiguous retries at three attempts.
+  const retry=ambiguous?row.participant_attempts<2&&now-row.created_at<89*86400000:result?.retry===true&&row.participant_attempts<6;
+  await db.prepare("UPDATE registration_notifications SET participant_state=?,participant_next_at=? WHERE registration_id=? AND participant_state='sending'").bind(retry?"pending":"failed",now+(ambiguous?120000:3600000),row.registration_id).run();
  }
  return sent;
 }

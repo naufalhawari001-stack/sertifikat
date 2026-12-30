@@ -92,3 +92,50 @@ test("Apps Script relay verifies signature and UUID, sends fixed message once wi
 });
 
 test("published notification recipient and pause switch apply without exposing participant data",async()=>{const {db,env,registration,messages}=fixture();const id=registration();const mail={adminEmail:"owner@example.test",adminEnabled:false,participantEnabled:false};db.prepare("UPDATE registration_content SET published_json=? WHERE singleton=1").run(JSON.stringify({mail}));assert.equal(await dispatch(env),0);assert.equal(messages.length,0);mail.adminEnabled=true;db.prepare("UPDATE registration_content SET published_json=? WHERE singleton=1").run(JSON.stringify({mail}));assert.equal(await dispatch(env),1);assert.equal(messages[0].to,"owner@example.test");assert.equal(db.prepare("SELECT admin_state FROM registration_notifications WHERE registration_id=?").get(id).admin_state,"sent");});
+
+test("relay tolerates safe GET redirect chains and nonstandard receipt MIME; no signed body forwarded",async()=>{
+ const {db,env,registration}=fixture();const id=registration();
+ env.GMAIL_RELAY_URL="https://script.google.com/macros/s/fixture/exec";env.GMAIL_RELAY_KEY="fixture-key-not-used-in-production-123";
+ let calls=0;
+ const f=async(url,init)=>{
+  calls++;
+  if(calls===1){assert.equal(init.method,"POST");return new Response(null,{status:302,headers:{Location:"https://script.googleusercontent.com/macros/echo?first=1"}})}
+  assert.equal(init.method,"GET");assert.equal(init.body,undefined);
+  assert.equal(new URL(url).origin,"https://script.googleusercontent.com");
+  if(calls===2)return new Response(null,{status:307,headers:{Location:"https://script.googleusercontent.com/macros/echo?second=1"}});
+  return new Response(JSON.stringify({ok:true,id}),{headers:{"Content-Type":"text/plain"}});
+ };
+ assert.equal(await dispatchParticipants(env,Date.now(),f),1);assert.equal(calls,3);
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"sent");
+});
+test("lost receipt retries same UUID, deduplicates provider send, and stops after bounded failures",async()=>{
+ const {db,env,registration}=fixture();const id=registration(),now=Date.now();
+ env.GMAIL_RELAY_URL="https://script.google.com/macros/s/fixture/exec";env.GMAIL_RELAY_KEY="fixture-key-not-used-in-production-123";
+ const delivered=new Set();let posts=0;
+ const f=async(url,init)=>{
+  if(init.method==="POST"){
+   posts++;const ref=JSON.parse(JSON.parse(init.body).payload).id;
+   assert.equal(ref,id);delivered.add(ref);
+   return new Response(null,{status:302,headers:{Location:"https://script.googleusercontent.com/macros/echo?first=1"}});
+  }
+  if(posts===1)throw Error("fixture network issue");
+  return Response.json({ok:true,id});
+ };
+ assert.equal(await dispatchParticipants(env,now,f),0);
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"pending");
+ assert.equal(await dispatchParticipants(env,now+119999,f),0);
+ assert.equal(await dispatchParticipants(env,now+120000,f),1);
+ assert.equal(posts,2);assert.equal(delivered.size,1);
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"sent");
+ const fail=registration(),at=Date.now()+1000;
+ const never=async()=>{throw Error("fixture timeout")};
+ await dispatchParticipants(env,at,never);await dispatchParticipants(env,at+120000,never);await dispatchParticipants(env,at+240000,never);
+ const row=db.prepare("SELECT participant_state,participant_attempts FROM registration_notifications WHERE registration_id=?").get(fail);
+ assert.equal(row.participant_state,"failed");assert.equal(row.participant_attempts,3);
+});
+test("ambiguous reply from old registration is not retried beyond dedup retention",async()=>{
+ const {db,env,registration}=fixture();const id=registration();env.GMAIL_RELAY_URL="https://script.google.com/macros/s/fixture/exec";env.GMAIL_RELAY_KEY="fixture-key-not-used-in-production-123";
+ const now=Date.now();db.prepare("UPDATE registration_notifications SET created_at=? WHERE registration_id=?").run(now-90*86400000,id);
+ await dispatchParticipants(env,now,async()=>{throw Error("fixture network issue")});
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"failed");
+});
