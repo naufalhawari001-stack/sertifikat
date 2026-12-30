@@ -64,7 +64,7 @@ test("footer widget honors the CMS inline-only style policy and does not relax C
    const response=await site.fetch(new Request("https://www.solusi-sertifikat.com/"),{ASSETS:{fetch:()=>new Response("<html><head></head><body><footer></footer></body></html>",{headers})}});
    assert.equal(response.headers.get("Content-Security-Policy"),csp);
    const html=await response.text();
-   assert.match(html,/<script defer src="\/_ss\/footer-stats.js\?v=2"><\/script>/);
+   assert.match(html,/<script defer src="\/_ss\/footer-stats.js\?v=2"><\/script>/);assert.match(html,/<style data-ss-responsive>/);
    if(csp){assert.match(html,/<style>\s*\.ss-footer-stats/);assert.doesNotMatch(html,/<link rel="stylesheet"/)}
    else assert.match(html,/<link rel="stylesheet" href="\/_ss\/footer-stats.css\?v=2">/);
   }

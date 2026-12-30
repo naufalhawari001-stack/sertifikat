@@ -49,4 +49,29 @@ export const chromeCSS=FOOTER_CSS+`
 @media(min-width:1536px){.site-logo img{width:280px}.site-desktop-nav{font-size:13px;gap:8px}.site-desktop-social{display:flex;flex:none}}
 @media(max-width:1199px){.site-desktop-nav,.site-desktop-social{display:none}.site-mobile-controls{display:flex;align-items:center;gap:12px}.site-nav-row{padding:10px 16px}.site-mobile-controls .site-phone,.site-mobile-menu>summary{background:#222244;color:white;font-size:18px;line-height:1;padding:11px;border-radius:5px}.site-mobile-menu nav{position:absolute;top:100%;left:0;right:0;display:grid;gap:4px;max-height:70vh;overflow-y:auto;background:white;box-shadow:0 8px 18px #1e293b22;padding:14px 24px;color:#222244;font-weight:700;text-transform:uppercase}.site-mobile-menu nav>a,.site-mobile-menu nav>.site-menu-group{border-bottom:1px solid #e6eaf0;padding:9px 0}.site-mobile-menu .site-submenu{position:static;width:auto;max-width:none;background:white;color:#222244;box-shadow:none;border-top:0;border-left:2px solid #4ade80;margin:4px 0}.site-footer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:639px){.site-topbar-inner{padding:0 16px;flex-wrap:wrap;gap:4px}.site-contact{gap:10px;font-size:11px}.site-logo img{width:180px}.site-logo{max-width:67%}.site-footer{padding:40px 20px}.site-footer-grid{grid-template-columns:1fr;gap:24px}.site-footer h4{margin-bottom:16px}.site-copyright{margin-top:32px}.registration-hero{padding:20px 16px}}
+/* Public form only. Keep credentials, uploads, and Turnstile logic unchanged. */
+@media(max-width:767px){
+  #registration .card,#registration .grid>*,#registration .upload-field{min-width:0;overflow-wrap:anywhere}
+  #registration input:not([type=checkbox]),#registration select,#registration textarea{font-size:16px;max-width:100%}
+  #registration #submit{width:100%;min-height:48px}
+  #registration .upload-example summary{min-height:44px}
+  #registration .upload-example summary>span{min-width:0;overflow-wrap:anywhere}
+  #registration .sample-expanded{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}
+  #registration label:has(input[type=checkbox]){display:flex;align-items:flex-start;gap:8px}
+  #registration input[type=checkbox]{width:20px;height:20px;flex:0 0 20px;margin:2px 0 0}
+  #registration #program-turnstile{display:flex;justify-content:center;margin-top:12px}
+  #registration #program-turnstile .cf-turnstile{flex:0 0 auto}
+  .site-mobile-menu:not([open])>nav{display:none}
+  .site-mobile-menu[open]>nav{width:100%;max-width:100%;left:0;right:0}
+  .site-mobile-controls .site-phone,.site-mobile-menu>summary{display:grid;place-items:center;min-width:44px;min-height:44px}
+  .site-mobile-menu nav>a,.site-mobile-menu .site-menu-group>summary{min-height:44px;display:flex;align-items:center}
+  .site-mobile-menu .site-submenu a{min-height:44px;display:flex;align-items:center;overflow-wrap:anywhere}
+}
+@media(max-width:360px){
+  main:has(#registration){padding-inline:8px}
+  #registration .card{padding-inline:10px}
+  #registration #program-turnstile{margin-inline:-10px}
+  .site-mobile-controls{gap:8px}
+  .site-logo{min-width:0;flex:1 1 auto}
+}
 `;

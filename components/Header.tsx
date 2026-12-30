@@ -12,10 +12,10 @@ type MenuItem={label:string;href:string;children?:MenuItem[]};
 type HeaderSettings={brand?:string;logo?:string;primary?:string;headerNote?:string};
 function StudioMenu({items,mobile,onNavigate}:{items:MenuItem[];mobile?:boolean;onNavigate?:()=>void}){
  return <>{items.map((item,i)=>item.children?.length?<details key={i} className={mobile?"border-b border-gray-100 pb-2":"relative"}>
- <summary className="cursor-pointer list-none flex items-center gap-1 px-2 py-2 hover:text-green-700">{item.label}<FaChevronDown aria-hidden="true" className="text-[10px]"/></summary>
+ <summary className="cursor-pointer list-none flex items-center gap-1 px-2 py-2 hover:text-green-700 break-words">{item.label}<FaChevronDown aria-hidden="true" className="text-[10px]"/></summary>
  <div className={mobile?"grid gap-2 pl-4 py-2":"absolute top-full left-0 min-w-56 max-w-72 bg-[#222244] text-white shadow-xl rounded-md p-3 z-50 grid gap-2 normal-case"}>
  {item.href&&<a href={item.href} onClick={onNavigate} className="block px-2 py-1">{item.label}</a>}
- {item.children.map((child,j)=><a key={j} href={child.href} onClick={onNavigate} className="block px-2 py-1 hover:text-green-500">{child.label}</a>)}</div></details>:<a key={i} href={item.href} onClick={onNavigate} className={mobile?"border-b border-gray-100 pb-2 hover:text-green-600":"px-2 py-2 hover:text-green-600"}>{item.label}</a>)}</>
+ {item.children.map((child,j)=><a key={j} href={child.href} onClick={onNavigate} className="block px-2 py-1 hover:text-green-500">{child.label}</a>)}</div></details>:<a key={i} href={item.href} onClick={onNavigate} className={mobile?"border-b border-gray-100 py-3 hover:text-green-600":"px-2 py-2 hover:text-green-600"}>{item.label}</a>)}</>
 }
 export default function Header({customMenu,settings}:{customMenu?:MenuItem[];settings?:HeaderSettings}={}) {
   const [currentDate, setCurrentDate] = useState("");
@@ -182,15 +182,15 @@ export default function Header({customMenu,settings}:{customMenu?:MenuItem[];set
           </div>
 
           {/* TOMBOL MOBILE (KANAN) */}
-          <div className="flex shrink-0 items-center gap-3 xl:hidden">
-              <a href="tel:+6289527862303" className="bg-[#222244] text-white p-2.5 rounded-md hover:bg-blue-900 transition shadow-sm flex items-center justify-center">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:hidden">
+              <a href="tel:+6289527862303" aria-label="Telepon" className="bg-[#222244] text-white w-11 h-11 rounded-md hover:bg-blue-900 transition shadow-sm flex items-center justify-center">
                   <FaPhoneAlt className="text-sm" />
               </a>
               <button 
                 aria-label={isMobileMenuOpen ? "Tutup menu" : "Buka menu"}
                 aria-expanded={isMobileMenuOpen}
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="bg-[#222244] text-white p-2.5 rounded-md hover:bg-blue-900 transition shadow-sm flex items-center justify-center"
+                className="bg-[#222244] text-white w-11 h-11 rounded-md hover:bg-blue-900 transition shadow-sm flex items-center justify-center"
               >
                   {isMobileMenuOpen ? <FaTimes className="text-lg" /> : <FaBars className="text-lg" />}
               </button>
@@ -200,10 +200,10 @@ export default function Header({customMenu,settings}:{customMenu?:MenuItem[];set
         {/* MOBILE MENU DROPDOWN */}
         {isMobileMenuOpen && (
             <div className="xl:hidden w-full bg-white shadow-xl border-t border-gray-100 absolute top-full left-0 max-h-[calc(100dvh-110px)] overflow-y-auto pb-20 animate-fade-in-down z-50">
-                <div className="flex flex-col p-6 space-y-4 font-bold text-[#222244]">
+                <div className="flex flex-col p-4 sm:p-6 space-y-2 font-bold text-[#222244] break-words">
                     {customMenu?<StudioMenu items={customMenu} mobile onNavigate={()=>setIsMobileMenuOpen(false)}/>:<>
-                    <Link href="/" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">BERANDA</Link>
-                    <Link href="/layanan" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">LAYANAN</Link>
+                    <Link href="/" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">BERANDA</Link>
+                    <Link href="/layanan" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">LAYANAN</Link>
                     <details className="group border-b border-gray-100 pb-2">
                       <summary className="flex cursor-pointer list-none items-center justify-between gap-3 uppercase hover:text-green-600 [&::-webkit-details-marker]:hidden">
                         PENDAFTARAN TRAINING &amp; UJIKOM
@@ -213,11 +213,11 @@ export default function Header({customMenu,settings}:{customMenu?:MenuItem[];set
                         <Link href="/pendaftaran" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-base font-bold text-green-700 hover:text-green-600">Pendaftaran</Link>
                       </div>
                     </details>
-                    <Link href="/promo" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">PROMO</Link>
-                    <Link href="/dokumen" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">DOKUMEN</Link>
-                    <Link href="/berita" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">BERITA</Link>
-                    <Link href="/kontak" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">KONTAK</Link>
-					<Link href="/daftar-klien" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 pb-2 hover:text-green-600">Klien Kami</Link>
+                    <Link href="/promo" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">PROMO</Link>
+                    <Link href="/dokumen" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">DOKUMEN</Link>
+                    <Link href="/berita" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">BERITA</Link>
+                    <Link href="/kontak" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">KONTAK</Link>
+					<Link href="/daftar-klien" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-gray-100 py-3 hover:text-green-600">Klien Kami</Link>
                     </>}
                 </div>
             </div>

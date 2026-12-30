@@ -3,6 +3,7 @@ import {shouldCount} from "../builder/model.mjs";
 import {trainingSchemes} from "../../lib/training-registration.ts";
 import {publicStats,FOOTER_JS,FOOTER_CSS} from "./footer-stats.mjs";
 import site from "../builder/public.mjs";
+import {MOBILE_CSS} from "./mobile-css.mjs";
 const www="www.solusi-sertifikat.com";
 const stage="solusi-sertifikat-site.naufalhawari001.workers.dev";
 export default {async fetch(request,env){
@@ -62,11 +63,11 @@ export default {async fetch(request,env){
     result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
     // CMS-rendered pages allow inline styles, not external stylesheets. Keep their CSP intact.
     const style=result.headers.has("Content-Security-Policy")?'<style>'+FOOTER_CSS+'</style>':'<link rel="stylesheet" href="/_ss/footer-stats.css?v=2">';
-    return new HTMLRewriter().on("head",{element(e){e.append(style+'<script defer src="/_ss/footer-stats.js?v=2"></script>'+(!result.headers.has('Content-Security-Policy')&&u.pathname.replace(/\/$/,'')!=='/pendaftaran'?'<script defer src="/_ss/original.js?v=1"></script>':''),{html:true})}}).transform(result);
+    return new HTMLRewriter().on("head",{element(e){e.append(style+'<style data-ss-responsive>'+MOBILE_CSS+'</style><script defer src="/_ss/footer-stats.js?v=2"></script>'+(!result.headers.has('Content-Security-Policy')&&u.pathname.replace(/\/$/,'')!=='/pendaftaran'?'<script defer src="/_ss/original.js?v=1"></script>':''),{html:true})}}).transform(result);
   }
-  if(staging&&request.method==="GET"&&r.ok&&r.headers.get("Content-Type")?.includes("text/html")&&!result.headers.has("Content-Security-Policy")&&u.pathname.replace(/\/$/,"")!=="/pendaftaran"&&typeof HTMLRewriter!=="undefined"){
+  if(staging&&request.method==="GET"&&r.ok&&r.headers.get("Content-Type")?.includes("text/html")&&typeof HTMLRewriter!=="undefined"){
     result.headers.delete("Content-Length");result.headers.delete("ETag");result.headers.delete("Last-Modified");
-    return new HTMLRewriter().on("head",{element(e){e.append('<script defer src="/_ss/original.js?v=1"></script>',{html:true})}}).transform(result);
+    return new HTMLRewriter().on("head",{element(e){e.append('<style data-ss-responsive>'+MOBILE_CSS+'</style>'+(!result.headers.has("Content-Security-Policy")&&u.pathname.replace(/\/$/,"")!=="/pendaftaran"?'<script defer src="/_ss/original.js?v=1"></script>':""),{html:true})}}).transform(result);
   }
   return result;
 }};

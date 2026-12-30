@@ -107,6 +107,7 @@ jobs:
           node analytics-smoke.mjs
           node studio-smoke.mjs
           node users-smoke.mjs
+          node mobile-admin-smoke.mjs
       - name: Check verified migration without overriding editorial pause
         run: |
           cd cloudflare/cms

@@ -68,6 +68,7 @@ try{
  await page.getByRole("link",{name:"Riwayat Aktivitas",exact:true}).click();
  assert.match(await page.locator("main").textContent(),/user-delete/);
  await page.setViewportSize({width:390,height:844});
+ await page.getByRole("button",{name:"Tampilkan menu"}).click();
  await page.getByRole("link",{name:"Manajemen Pengguna",exact:true}).click();
  await page.getByRole("heading",{name:"Manajemen Pengguna",exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Mobile viewport overflow");

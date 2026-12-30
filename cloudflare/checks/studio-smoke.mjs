@@ -86,6 +86,9 @@ try{
  assert.ok(await logo.isVisible());
  await page.getByRole("button",{name:"Tampilkan menu"}).click();
  await page.setViewportSize({width:390,height:844});
+ await page.getByRole("button",{name:"Tampilkan menu"}).waitFor();
+ assert.equal(await page.locator("#ss-navigation").isVisible(),false);
+ await page.getByRole("button",{name:"Tampilkan menu"}).click();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"Dashboard mobile overflow");
  assert.ok(await logo.isVisible());
  assert.ok(await page.getByRole("link",{name:"Keluar",exact:true}).isVisible());
@@ -531,6 +534,7 @@ try{
  assert.equal((await fetch(origin+inlinePath)).status,200);assert.equal((await fetch(origin+coverPath)).status,200);
  console.log("Article computer upload: cover and inline images, actual preview, private draft, atomic publish and public R2 serving passed");
  await page.setViewportSize({width:390,height:844});
+ await page.getByRole("button",{name:"Tampilkan menu"}).click();
  await sidebar.waitFor();
  await sidebar.getByRole("link",{name:"Dashboard",exact:true}).click();
  await page.getByRole("heading",{name:"Dashboard",exact:true}).waitFor();
