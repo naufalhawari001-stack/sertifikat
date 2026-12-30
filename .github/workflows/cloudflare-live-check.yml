@@ -31,7 +31,7 @@ jobs:
   live:
     name: Production sitemap, media, OTP boundaries and public browser
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,8 +39,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify live production and preview without fixture test dependency
+      - name: Install browser test dependency
+        id: install
         working-directory: cloudflare/checks
-        run: |
-          npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
-          timeout 720s node live.mjs
+        run: npm install --prefix . --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+      - name: Verify mobile public layout and secure form (read only)
+        working-directory: cloudflare/checks
+        run: timeout 240s node mobile-public-smoke.mjs
+      - name: Verify live production and preview without fixture test dependency
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: cloudflare/checks
+        run: VERIFY_HOME_HERO=1 timeout 720s node live.mjs

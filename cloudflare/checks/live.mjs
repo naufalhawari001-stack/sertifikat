@@ -33,6 +33,8 @@ let verifySecureUploads=false;
 try{
  for(const host of [base,preview]){
    const page=await browser.newPage();
+   // Synthetic browser visits must not record analytics or submit data.
+   await page.route("**/*",route=>["GET","HEAD"].includes(route.request().method())?route.continue():route.abort());
    page.setDefaultTimeout(20000);
    page.setDefaultNavigationTimeout(30000);
    page.on("pageerror",e=>failures.push([host,e.name,e.message.slice(0,140)]));
@@ -40,7 +42,7 @@ try{
    page.on("response",r=>{
      const url=new URL(r.url());
      if(url.origin===host && (r.request().resourceType()==="script" || url.pathname==="/_ss/registration-status") && r.status()>=400)
-       failures.push([url.pathname,r.status()]);
+       failures.push([host,url.href,r.status()]);
    });
    page.on("request",r=>{if(r.resourceType()==="script")scripts.add(new URL(r.url()).pathname)});
    for(const path of ["/","/berita/","/layanan/","/pendaftaran/","/kontak/"]){
@@ -99,6 +101,7 @@ try{
  try{
    const design=await (await get(base+"/_ss/design")).json();
    if(!design.site?.homeSlug){
+    await heroPage.route("**/*",route=>["GET","HEAD"].includes(route.request().method())?route.continue():route.abort());
     await heroPage.route("**/_ss/visit",route=>route.abort());
     await heroPage.route("**/_ss/live",route=>route.abort());
     await heroPage.route("**/_ss/design",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({routes:[],site:{...(design.site||{}),homeSlug:"",overrides:{identity:false,menu:false,footer:false},hero:{mode:"overlay",image:"/logo-ss-long.png",mobile:{image:"/neo.png"},title:"Hero CMS synthetic fixture",text:"Editable body",alt:"Banner fixture",button:{label:"Daftar",href:"/pendaftaran"}}}})}));
@@ -118,6 +121,7 @@ try{
  if(verifySecureUploads){
    const page=await browser.newPage({viewport:{width:390,height:844}});
    try{
+     await page.route("**/*",route=>["GET","HEAD"].includes(route.request().method())?route.continue():route.abort());
      const content=await (await get(admin+"/registration-content")).json();
      const programs=content.programs;
      assert.ok(programs.length);
