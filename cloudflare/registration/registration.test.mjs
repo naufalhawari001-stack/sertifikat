@@ -691,3 +691,45 @@ test("capacity increase keeps hard caps (3 GiB, 120/day, 200/month), pause and c
   db.exec("UPDATE registration_guard SET manual_pause=1");assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,503);
  }finally{globalThis.fetch=old}
 });
+
+test("standard multipart Turnstile path, failed verification, and receipt recovery without duplicate mail",async()=>{
+ const {env,db,objects}=envFixture();db.exec("UPDATE registration_guard SET manual_pause=0");
+ const original=globalThis.fetch,used=new Set();
+ globalThis.fetch=async(url,opts)=>{
+  assert.equal(url,"https://challenges.cloudflare.com/turnstile/v0/siteverify");
+  const token=opts.body.get("response"),valid=token?.startsWith("valid-")&&!used.has(token);
+  used.add(token);
+  return new Response(JSON.stringify({success:valid,hostname:token==="valid-wrong-host"?"evil.example":new URL(origin).hostname,action:"registration"}));
+ };
+ const submit=(data,from=origin)=>worker.fetch(new Request(origin+"/api/registrations",{method:"POST",headers:{Origin:from},body:data}),env);
+ const receipt=(ref,from=origin)=>worker.fetch(new Request(origin+"/api/registrations/receipt",{method:"POST",headers:{Origin:from},body:new URLSearchParams({requestId:ref})}),env);
+ try{
+  const data=form(K3_UMUM),ref=data.get("requestId");
+  assert.deepEqual(await(await receipt(ref)).json(),{state:"missing"});
+  assert.equal((await submit(data)).status,403);
+  data.set("cf-turnstile-response","invalid");
+  assert.equal((await submit(data)).status,403);
+  data.set("cf-turnstile-response","valid-wrong-host");
+  assert.equal((await submit(data)).status,403);
+  data.set("cf-turnstile-response","valid-duplicate");data.append("cf-turnstile-response","valid-second");
+  assert.equal((await submit(data)).status,403);
+  assert.equal(db.prepare("SELECT count(*) n FROM registrations").get().n,0);
+  data.set("cf-turnstile-response","valid-first");
+  const response=await submit(data);assert.equal(response.status,201,await response.clone().text());assert.equal((await response.json()).reference,ref);
+  assert.deepEqual(await(await receipt(ref)).json(),{state:"submitted"});
+  assert.equal((await receipt(ref,"https://other.example")).status,403);
+  assert.equal((await receipt("bad")).status,400);
+  assert.equal((await submit(data)).status,403);
+  data.set("cf-turnstile-response","valid-retry");
+  assert.equal((await submit(data)).status,200);
+  assert.equal(db.prepare("SELECT count(*) n FROM registrations").get().n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM registration_notifications").get().n,1);
+  assert.equal(objects.size,4);
+  const html=await(await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env)).text();
+  assert.match(html,/data-refresh-expired="auto"/);
+  assert.match(html,/fetch\("\/api\/registrations",\{method:"POST",body:fd/);
+  assert.match(html,/\/api\/registrations\/receipt/);
+  const scripts=[...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)];
+  for(const script of scripts)assert.doesNotThrow(()=>new Function(script[1]));
+ }finally{globalThis.fetch=original;db.close();}
+});
