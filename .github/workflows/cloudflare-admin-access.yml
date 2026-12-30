@@ -2,7 +2,7 @@ name: Configure Solusi Sertifikat admin login (guarded)
 on:
   push:
     branches: [main, feat/cloudflare-total-migration]
-    paths: [".github/workflows/cloudflare-admin-access.yml", "cloudflare/registration/*.mjs", "cloudflare/cms/*.mjs", "cloudflare/builder/*.mjs"]
+    paths: [".github/workflows/cloudflare-admin-access.yml", "cloudflare/registration/*.mjs", "cloudflare/cms/*.mjs", "cloudflare/builder/*.mjs", "cloudflare/checks/studio-smoke.mjs", "lib/training-registration.ts"]
   workflow_dispatch:
 permissions:
   contents: read
