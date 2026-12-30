@@ -109,7 +109,15 @@ export async function dispatchParticipants(env,now=Date.now(),fetcher=fetch){
   // The same reference is safe to retry within the relay's 90-day dedup
   // window, including after a lost receipt. Never claim delivery without
   // a valid matching receipt, and cap ambiguous retries at three attempts.
-  const retry=ambiguous?row.participant_attempts<2&&now-row.created_at<89*86400000:result?.retry===true&&row.participant_attempts<6;
+  // Quota and lock rejections are explicit pre-send outcomes. Defer without
+  // consuming an actual send attempt; Google's per-account quota resets on
+  // its own 24-hour window, which need not match UTC or Jakarta midnight.
+  if(result?.ok===false&&result.retry===true&&now-row.created_at<7*86400000){
+   const delay=result.reason==="busy"?120000:3600000;
+   await db.prepare("UPDATE registration_notifications SET participant_state='pending',participant_attempts=MAX(0,participant_attempts-1),participant_next_at=? WHERE registration_id=? AND participant_state='sending'").bind(now+delay,row.registration_id).run();
+   continue;
+  }
+  const retry=ambiguous&&row.participant_attempts<2&&now-row.created_at<89*86400000;
   await db.prepare("UPDATE registration_notifications SET participant_state=?,participant_next_at=? WHERE registration_id=? AND participant_state='sending'").bind(retry?"pending":"failed",now+(ambiguous?120000:3600000),row.registration_id).run();
  }
  return sent;

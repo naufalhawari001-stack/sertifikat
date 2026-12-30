@@ -139,3 +139,26 @@ test("ambiguous reply from old registration is not retried beyond dedup retentio
  await dispatchParticipants(env,now,async()=>{throw Error("fixture network issue")});
  assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"failed");
 });
+
+test("quota exhaustion keeps real pending queue through midnight without consuming send attempts",async()=>{
+ const {db,env,registration}=fixture(),id=registration(),now=Date.now();
+ env.GMAIL_RELAY_URL="https://script.google.com/macros/s/fixture/exec";env.GMAIL_RELAY_KEY="fixture-key-not-used-in-production-123";
+ let calls=0;
+ const f=async()=>{calls++;return calls<=30?Response.json({ok:false,retry:true,reason:"quota"}):Response.json({ok:true,id})};
+ for(let i=0;i<30;i++){assert.equal(await dispatchParticipants(env,now+i*3600000,f),0);const row=db.prepare("SELECT participant_state,participant_attempts FROM registration_notifications WHERE registration_id=?").get(id);assert.equal(row.participant_state,"pending");assert.equal(row.participant_attempts,0)}
+ assert.equal(await dispatchParticipants(env,now+30*3600000,f),1);
+ assert.equal(db.prepare("SELECT participant_state,participant_attempts FROM registration_notifications WHERE registration_id=?").get(id).participant_attempts,1);
+ assert.equal(db.prepare("SELECT participant_state FROM registration_notifications WHERE registration_id=?").get(id).participant_state,"sent");
+});
+
+test("Google relay admits 100 signed synthetic recipients and safely rejects excess or lower provider quota",()=>{
+ const key="unit-test-secret-which-is-not-production",properties=new Map([["SS_RELAY_KEY",key]]),sent=[];
+ let providerRemaining=100;
+ const props={getProperty:k=>properties.get(k)||null,setProperty:(k,v)=>properties.set(k,v),getProperties:()=>Object.fromEntries(properties),deleteProperty:k=>properties.delete(k)};
+ const ctx=vm.createContext({Date,JSON,Math,Object,Array,Number,Utilities:{Charset:{UTF_8:"utf8"},computeHmacSha256Signature:(payload,k)=>[...createHmac("sha256",k).update(payload).digest()],formatDate:()=>new Date().toISOString().slice(0,10)},PropertiesService:{getScriptProperties:()=>props},LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},MailApp:{getRemainingDailyQuota:()=>providerRemaining,sendEmail:o=>{sent.push(o);providerRemaining--}},ContentService:{MimeType:{JSON:"json"},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})}});
+ vm.runInContext(readFileSync(new URL("./gmail-relay.gs",import.meta.url),"utf8"),ctx);
+ const job=()=>{const payload=JSON.stringify({id:crypto.randomUUID(),email:"controlled@example.test",program,ts:Date.now()});return {postData:{contents:JSON.stringify({payload,signature:createHmac("sha256",key).update(payload).digest("hex")})}}};
+ providerRemaining=0;assert.equal(ctx.doPost(job()).reason,"quota");assert.equal(sent.length,0);
+ providerRemaining=100;for(let i=0;i<100;i++)assert.equal(ctx.doPost(job()).ok,true);
+ assert.equal(sent.length,100);providerRemaining=100;const excess=ctx.doPost(job());assert.equal(excess.ok,false);assert.equal(excess.reason,"quota");assert.equal(sent.length,100);
+});

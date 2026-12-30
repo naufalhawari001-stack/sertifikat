@@ -20,13 +20,13 @@ function doPost(e) {
   if(!UUID.test(job.id)||typeof job.program!=='string'||!job.program||job.program.length>100||/[<>\r\n]/.test(job.program)||!email_(job.email)||!Number.isSafeInteger(job.ts)||Math.abs(Date.now()-job.ts)>5*60000)return json_({ok:false});
  }catch(_){return json_({ok:false});}
  const lock=LockService.getScriptLock();
- if(!lock.tryLock(10000))return json_({ok:false,retry:true});
+ if(!lock.tryLock(10000))return json_({ok:false,retry:true,reason:'busy'});
  try{
   const marker='sent:'+job.id,old=props.getProperty(marker);
   if(old&&old.startsWith('sent:'))return json_({ok:true,id:job.id});
   if(old)return json_({ok:false}); // uncertain in-flight result; no duplicate
   const day=Utilities.formatDate(new Date(),'GMT','yyyy-MM-dd'),dailyKey='daily:'+day,used=Number(props.getProperty(dailyKey)||'0');
-  if(used>=25||MailApp.getRemainingDailyQuota()<1)return json_({ok:false,retry:true});
+  if(used>=100||MailApp.getRemainingDailyQuota()<1)return json_({ok:false,retry:true,reason:'quota'});
   const cutoff=Date.now()-90*86400000;
   for(const [k,v] of Object.entries(props.getProperties())){
    if(k.startsWith('sent:')&&Number(v.split(':')[1])<cutoff)props.deleteProperty(k);
