@@ -136,8 +136,8 @@ jobs:
           REGISTRATION_ENABLED = "true"
           CMS_WRITES_ENABLED = "true"
           BUILDER_WRITES_ENABLED = "true"
-          R2_BUDGET_BYTES = "1073741824"
-          DAILY_REGISTRATIONS = "15"
+          R2_BUDGET_BYTES = "3221225472"
+          DAILY_REGISTRATIONS = "120"
           MONTHLY_REGISTRATIONS = "200"
           [[services]]
           binding = "SITE"

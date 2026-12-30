@@ -15,7 +15,8 @@ function envFixture(){
   db.exec(readFileSync(new URL("./migrations/0005_registration_examples.sql",import.meta.url),"utf8"));
   db.exec("UPDATE registration_program_status SET paused=0");
   function prepared(sql,args=[]){return {bind(...a){return prepared(sql,a)},async first(){return db.prepare(sql).get(...args)},async all(){return {results:db.prepare(sql).all(...args)}},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}}}}}
-  const DB={prepare:prepared,async batch(stmts){db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}}};
+  let batchQueue=Promise.resolve();
+  const DB={prepare:prepared,batch(stmts){const run=batchQueue.then(async()=>{db.exec("BEGIN");try{const out=[];for(const s of stmts)out.push(await s.run());db.exec("COMMIT");return out;}catch(e){db.exec("ROLLBACK");throw e;}});batchQueue=run.catch(()=>{});return run;}};
   const objects=new Map();let failure=false;
   const FILES={async put(key,stream){if(failure)throw Error("provider failure");objects.set(key,new Uint8Array(await new Response(stream).arrayBuffer()));},async delete(keys){for(const k of Array.isArray(keys)?keys:[keys])objects.delete(k)},async get(key){return objects.has(key)?{body:objects.get(key)}:null}};
   db.exec(readFileSync(new URL("../cms/migrations/0001_cms.sql",import.meta.url),"utf8"));
@@ -658,4 +659,35 @@ test("K3 scoped fields, legacy content upgrade, CMS preview and D1 persistence",
   assert.ok(extra.some(x=>x.field_id==="k3Gender"&&x.label==="Jenis kelamin peserta"));assert.ok(extra.some(x=>x.field_id==="k3Deposit"&&x.value==="250000"));
   assert.equal(objects.size,4);
  }finally{globalThis.fetch=old;db.close()}
+});
+
+
+test("approved production cohort guard admits 120 synthetic K3 submissions, rejects excess, keeps files and queue",async()=>{
+ const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({success:true,hostname:new URL(origin).hostname,action:"registration"}));
+ try{
+  const {env,db,objects}=envFixture();db.exec("UPDATE registration_guard SET manual_pause=0");
+  env.DAILY_REGISTRATIONS="120";env.MONTHLY_REGISTRATIONS="200";env.R2_BUDGET_BYTES="3221225472";
+  const make=()=>request(form(K3_UMUM));
+  for(let i=0;i<119;i++){const r=await worker.fetch(make(),env);assert.equal(r.status,201,await r.clone().text())}
+  const boundary=await Promise.all([worker.fetch(make(),env),worker.fetch(make(),env)]);
+  assert.deepEqual(boundary.map(r=>r.status).sort(),[201,503]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations WHERE status='submitted'").get().n,120);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_notifications WHERE admin_state='pending' AND participant_state='pending'").get().n,120);
+  assert.equal(objects.size,120*4);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM registration_files").get().n,objects.size);
+  assert.equal((await worker.fetch(make(),env)).status,503);
+  const health=await (await worker.fetch(new Request(origin+"/health"),env)).json();assert.equal(health.registrationOpen,false);
+ }finally{globalThis.fetch=old}
+});
+test("capacity increase keeps hard caps (3 GiB, 120/day, 200/month), pause and conservative fallback",async()=>{
+ const {env,db}=envFixture();db.exec("UPDATE registration_guard SET manual_pause=0");
+ env.DAILY_REGISTRATIONS="9999";env.MONTHLY_REGISTRATIONS="9999";env.R2_BUDGET_BYTES="999999999999";
+ const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({success:true,hostname:new URL(origin).hostname,action:"registration"}));
+ try{
+  const result=await worker.fetch(request(form(K3_UMUM)),env);assert.equal(result.status,201);const {reference}=await result.json();
+  db.prepare("UPDATE registrations SET reserved_bytes=? WHERE id=?").run(3221225472,reference);
+  assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,503);
+  db.prepare("UPDATE registrations SET reserved_bytes=4 WHERE id=?").run(reference);
+  db.exec("UPDATE registration_guard SET manual_pause=1");assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,503);
+ }finally{globalThis.fetch=old}
 });

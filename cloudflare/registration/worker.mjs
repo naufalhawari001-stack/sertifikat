@@ -18,7 +18,9 @@ const statusLabels={uploading:"Unggahan berlangsung",submitted:"Baru masuk",revi
 const headers={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","Referrer-Policy":"same-origin","X-Frame-Options":"DENY","X-Robots-Tag":"noindex, nofollow","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
 const response=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
 const cap=(v,fallback,max)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>=1?Math.min(n,max):fallback;};
-const limits=env=>({bytes:cap(env.R2_BUDGET_BYTES,1073741824,1073741824),daily:cap(env.DAILY_REGISTRATIONS,15,15),monthly:cap(env.MONTHLY_REGISTRATIONS,200,200)});
+// Missing config remains conservative; the explicitly approved production
+// setting can serve a 100-person cohort with headroom while retaining guards.
+const limits=env=>({bytes:cap(env.R2_BUDGET_BYTES,1073741824,3221225472),daily:cap(env.DAILY_REGISTRATIONS,15,120),monthly:cap(env.MONTHLY_REGISTRATIONS,200,200)});
 const enabled=env=>env.REGISTRATION_ENABLED==="true"&&!!env.TURNSTILE_SECRET_KEY&&!!env.TURNSTILE_SITE_KEY&&!!env.ACCESS_AUD&&!!env.ACCESS_ISSUER&&!!env.ADMIN_EMAILS;
 const sameOrigin=r=>r.headers.get("Origin")===new URL(r.url).origin;
 const monthStart=now=>{const d=new Date(now);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1);};

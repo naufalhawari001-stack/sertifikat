@@ -12,8 +12,8 @@ ACCESS_AUD = ""
 ADMIN_EMAILS = ""
 TURNSTILE_SITE_KEY = ""
 # Per-app budget, deliberately below the account-wide R2 free tier.
-R2_BUDGET_BYTES = "1073741824"
-DAILY_REGISTRATIONS = "15"
+R2_BUDGET_BYTES = "3221225472"
+DAILY_REGISTRATIONS = "120"
 MONTHLY_REGISTRATIONS = "200"
 
 [[d1_databases]]
