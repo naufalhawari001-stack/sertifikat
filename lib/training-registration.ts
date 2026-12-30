@@ -115,15 +115,16 @@ export const portfolioCode = (index: number) => "BR-" + String(index + 1).padSta
 // Satu sumber kebenaran untuk kolom unggah, daftar persiapan dan validasi API.
 export const K3_UMUM = "Ahli K3 Umum";
 export const k3ParticipantRequirements = [
-  "Memiliki scan SKL/ijazah minimal D3 (Diploma).",
-  "Surat keterangan kerja (bagi utusan perusahaan).",
-  "Scan KTP.",
-  "Surat sehat.",
-  "CV atau riwayat hidup.",
-  "Pas foto dengan latar belakang merah.",
-  "Mampu mengoperasikan komputer/laptop.",
+  "Mampu mengoperasikan komputer, laptop, atau tablet.",
+  "Scan ijazah berwarna minimal D3 (Diploma).",
+  "Scan E-KTP berwarna.",
+  "Pas foto terbaru dengan latar belakang merah.",
+  "Surat keterangan sehat disediakan penyelenggara.",
+  "Pakta integritas opsional, ditandatangani pada hari pertama pelatihan.",
+  "Surat keterangan kerja jika ada.",
+  "Curriculum Vitae (CV).",
 ];
-export type UploadDocument = { id: string; label: string; companyOnly?: boolean };
+export type UploadDocument = { id: string; label: string; companyOnly?: boolean; required?: boolean };
 export type UploadRequirements = {
   basic: UploadDocument[];
   evidence: UploadDocument[];
@@ -134,12 +135,12 @@ export function getUploadRequirements(course: string): UploadRequirements | unde
   if (!trainingSchemes.some(s => s.courses.includes(course))) return undefined;
   if (course === K3_UMUM) return {
     basic: [
-      { id: "ijazah", label: "Scan SKL atau ijazah minimal D3 (Diploma)" },
-      { id: "suratKerja", label: "Surat keterangan kerja (wajib bagi utusan perusahaan)", companyOnly: true },
-      { id: "ekTP", label: "Scan KTP" },
-      { id: "suratSehat", label: "Surat sehat" },
-      { id: "cv", label: "CV atau riwayat hidup" },
+      { id: "ijazah", label: "Scan ijazah berwarna minimal D3 (Diploma)" },
+      { id: "ekTP", label: "Scan E-KTP berwarna" },
       { id: "pasFoto", label: "Pas foto terbaru dengan latar belakang merah" },
+      { id: "cv", label: "Curriculum Vitae (CV)" },
+      { id: "paktaIntegritas", label: "Pakta integritas (ditandatangani pada hari pertama pelatihan)", required: false },
+      { id: "suratKerja", label: "Surat keterangan kerja (jika ada)", required: false },
     ],
     evidence: [], requiresSubordinates: false, requiresCompanyChoice: true,
   };

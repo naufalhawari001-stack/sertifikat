@@ -29,13 +29,13 @@ function form(program=POP,company=false){
   const data=new FormData();
   for(const [k,v] of Object.entries({program,nama:"Peserta Uji",nik:"0000000000000000",tempatLahir:"Kota Uji",tanggalLahir:"1999-01-01",email:"peserta@example.test",nomorWa:"081234567890",jumlahBawahan:"2",consent:"yes",requestId:crypto.randomUUID()}))data.set(k,v);
   if(!requirements(program).requiresSubordinates)data.delete("jumlahBawahan");
-  if(program===K3_UMUM){data.set("utusanPerusahaan",company?"yes":"no");data.set("k3Eligibility","yes");}
-  for(const d of requirements(program,company).docs){const image=d.id==="pasFoto";data.set(d.id,new File([new Uint8Array(image?[255,216,255,0]:[37,80,68,70,45,0])],image?"synthetic.jpg":"synthetic.pdf",{type:image?"image/jpeg":"application/pdf"}));}
+  if(program===K3_UMUM){data.set("utusanPerusahaan",company?"yes":"no");data.set("k3Eligibility","yes");data.set("k3Gender","Laki-laki");data.set("k3Education","D3");data.set("k3School","Kampus Uji");}
+  for(const d of requirements(program,company).docs.filter(d=>d.required!==false)){const image=d.id==="pasFoto";data.set(d.id,new File([new Uint8Array(image?[255,216,255,0]:[37,80,68,70,45,0])],image?"synthetic.jpg":"synthetic.pdf",{type:image?"image/jpeg":"application/pdf"}));}
   return data;
 }
 const request=(data,headerOrigin=origin)=>new Request(origin+"/api/registrations",{method:"POST",headers:{Origin:headerOrigin,"X-Turnstile-Token":"test-token"},body:data});
 test("validasi persyaratan POP dan non-POP, format berkas, escaping",async()=>{
-  assert.equal(requirements(POP).docs.length,17);assert.equal(requirements("Ahli K3 Umum").docs.length,5);
+  assert.equal(requirements(POP).docs.length,17);assert.equal(requirements("Ahli K3 Umum").docs.length,6);
   assert.equal(identity(form()).nik,"0000000000000000");
   assert.equal((await validatedFiles(form(),requirements(POP).docs)).files.length,17);
   const bad=form();bad.set("nik","123");assert.throws(()=>identity(bad));
@@ -348,49 +348,36 @@ test("upload limits and identity are enforced independently of frontend scheme c
   await assert.rejects(validatedFiles(large,requirements(POU).docs),/20 MB/);
 });
 
-test("Ahli K3 Umum has the seven supplied requirements and conditional company letter validated by the API",async()=>{
-  const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({success:true,hostname:new URL(origin).hostname,action:"registration"}));
-  const {env,db,objects}=envFixture();
-  try{
-    assert.equal(k3ParticipantRequirements.length,7);
-    const basic=getUploadRequirements(K3_UMUM).basic;
-    assert.equal(basic.length,6);
-    assert.equal(requirements(K3_UMUM,false).docs.length,5);
-    assert.equal(requirements(K3_UMUM,true).docs.length,6);
-    assert.equal(basic.find(d=>d.id==="suratKerja").companyOnly,true);
-    assert.ok(basic.some(d=>d.id==="suratSehat"));
-    const closed=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env);
-    const html=await closed.text();
-    const block=html.slice(html.indexOf('<section class="card requirement-panel" data-requirements-program="Ahli K3 Umum">'));
-    for(const requirement of k3ParticipantRequirements)assert.ok(block.includes(esc(requirement)));
-    assert.ok(html.includes('id="company-choice" required'));
-    db.exec("UPDATE registration_guard SET manual_pause=0");
-    const missingChoice=form(K3_UMUM);missingChoice.delete("utusanPerusahaan");assert.throws(()=>identity(missingChoice));
-    const missingConfirm=form(K3_UMUM);missingConfirm.delete("k3Eligibility");assert.throws(()=>identity(missingConfirm));
-    const missingHealth=form(K3_UMUM);missingHealth.delete("suratSehat");
-    assert.equal((await worker.fetch(request(missingHealth),env)).status,400);
-    const missingLetter=form(K3_UMUM,true);missingLetter.delete("suratKerja");
-    assert.equal((await worker.fetch(request(missingLetter),env)).status,400);
-    const extraLetter=form(K3_UMUM,false);extraLetter.set("suratKerja",extraLetter.get("ijazah"));
-    assert.equal((await worker.fetch(request(extraLetter),env)).status,400);
-    assert.equal(objects.size,0);
-    for(const company of [false,true]){
-      const data=form(K3_UMUM,company);
-      assert.equal(identity(data).docs.length,company?6:5);
-      assert.equal(identity(data).jumlahBawahan,0);
-      const response=await worker.fetch(request(data),env);assert.equal(response.status,201,await response.clone().text());
-      const {reference}=await response.json();
-      const files=db.prepare("SELECT kind,label FROM registration_files WHERE registration_id=? ORDER BY kind").all(reference);
-      assert.equal(files.length,company?6:5);
-      assert.equal(files.some(d=>d.kind==="suratKerja"),company);
-      assert.ok(files.some(d=>d.kind==="suratSehat"));
-      assert.equal(files.some(d=>d.kind==="skJabatan"||d.kind==="paklaring"||d.kind==="jobDescription"||d.kind==="strukturOrganisasi"||d.kind.startsWith("br")),false);
-    }
-    assert.equal(objects.size,11);
-    assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,2);
-  }finally{globalThis.fetch=old;db.close();}
+test("Ahli K3 Umum follows the latest organizer requirements and accepts optional documents",async()=>{
+ const old=globalThis.fetch;globalThis.fetch=async()=>Response.json({success:true,hostname:new URL(origin).hostname,action:"registration"});
+ const {env,db,objects}=envFixture();
+ try{
+  assert.equal(k3ParticipantRequirements.length,8);
+  const basic=getUploadRequirements(K3_UMUM).basic;
+  assert.equal(basic.length,6);assert.ok(!basic.some(d=>d.id==="suratSehat"));
+  assert.equal(basic.find(d=>d.id==="suratKerja").required,false);
+  assert.equal(basic.find(d=>d.id==="paktaIntegritas").required,false);
+  assert.equal(requirements(K3_UMUM,false).docs.filter(d=>d.required).length,4);
+  assert.equal(requirements(K3_UMUM,true).docs.filter(d=>d.required).length,4);
+  const response=await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env);
+  const html=await response.text();for(const requirement of k3ParticipantRequirements)assert.ok(html.includes(esc(requirement)));
+  assert.ok(html.includes('id="company-choice" required'));
+  db.exec("UPDATE registration_guard SET manual_pause=0");
+  const missingChoice=form(K3_UMUM);missingChoice.delete("utusanPerusahaan");assert.throws(()=>identity(missingChoice));
+  const missingConfirm=form(K3_UMUM);missingConfirm.delete("k3Eligibility");assert.throws(()=>identity(missingConfirm));
+  const missingCV=form(K3_UMUM);missingCV.delete("cv");assert.equal((await worker.fetch(request(missingCV),env)).status,400);
+  for(const company of [false,true]){
+   const data=form(K3_UMUM,company);
+   if(company){data.set("suratKerja",data.get("ijazah"));data.set("paktaIntegritas",data.get("ijazah"))}
+   assert.equal(identity(data).jumlahBawahan,0);
+   const submitted=await worker.fetch(request(data),env);assert.equal(submitted.status,201,await submitted.clone().text());
+   const {reference}=await submitted.json();const files=db.prepare("SELECT kind,label FROM registration_files WHERE registration_id=? ORDER BY kind").all(reference);
+   assert.equal(files.length,company?6:4);assert.equal(files.some(d=>d.kind==="suratKerja"),company);assert.equal(files.some(d=>d.kind==="paktaIntegritas"),company);
+   assert.ok(!files.some(d=>d.kind==="suratSehat"||d.kind==="skJabatan"||d.kind.startsWith("br")));
+  }
+  assert.equal(objects.size,10);assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,2);
+ }finally{globalThis.fetch=old;db.close();}
 });
-
 
 test("additive migration preserves existing choices and seeds all five safely",()=>{
  const db=new DatabaseSync(":memory:");
@@ -419,12 +406,12 @@ test("mixed availability blocks closed program directly and rechecks atomically 
   assert.equal((await worker.fetch(request(form(POP)),env)).status,503);
   assert.equal(objects.size,0);
   assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,201);
-  assert.equal(objects.size,5);
+  assert.equal(objects.size,4);
   const batch=env.DB.batch.bind(env.DB);
   env.DB.batch=async stmts=>{db.prepare("UPDATE registration_program_status SET paused=1 WHERE program=?").run(K3_UMUM);return batch(stmts)};
   assert.equal((await worker.fetch(request(form(K3_UMUM)),env)).status,503);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,1);
-  assert.equal(objects.size,5);
+  assert.equal(objects.size,4);
   assert.equal((await health()).registrationOpen,false);
   assert.equal((await health()).registrationReady,true);
  }finally{globalThis.fetch=old}
@@ -631,4 +618,44 @@ test("default document examples inherit across programs, override per program, a
  assert.equal((await retrieve(override)).status,404);
  assert.equal(media.size,2);
  db.close();
+});
+
+test("K3 scoped fields, legacy content upgrade, CMS preview and D1 persistence",async()=>{
+ const {defaultContent,validateContent,loadContent}=await import("./content.mjs");
+ const {registrationEditor}=await import("./editor.mjs");
+ const {env,db,objects}=envFixture();
+ const legacy=defaultContent();delete legacy.k3Fields;
+ const k3=legacy.programs.find(p=>p.id===K3_UMUM);k3.documents=k3.documents.filter(d=>d.id!=="paktaIntegritas");k3.documents.push({id:"suratSehat",label:"Surat sehat",format:"document",group:"basic",required:true,companyOnly:false});k3.documents.find(d=>d.id==="suratKerja").required=true;k3.documents.find(d=>d.id==="suratKerja").companyOnly=true;
+ const without=legacy.programs.filter(p=>p.id!==K3_UMUM);
+ const normalized=validateContent(legacy);assert.deepEqual(normalized.programs.filter(p=>p.id!==K3_UMUM),without);
+ assert.equal(normalized.k3Fields.length,18);assert.ok(normalized.programs.find(p=>p.id===K3_UMUM).documents.some(d=>d.id==="paktaIntegritas"));
+ db.prepare("UPDATE registration_content SET draft_json=?,published_json=?,revision=7,published_revision=7").run(JSON.stringify(legacy),JSON.stringify(legacy));
+ const html=await(await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env)).text();
+ const k3html=html.slice(html.indexOf('data-upload-program="Ahli K3 Umum"'),html.indexOf('data-upload-program="Petugas P3K"'));
+ for(const heading of ["Data pribadi","Data pendidikan","Data pekerjaan","Program pelatihan"])assert.ok(k3html.includes(heading));
+ for(const name of ["k3Gender","k3School","k3PaymentMethod","paktaIntegritas"])assert.ok(k3html.includes('name="'+name+'"'));
+ assert.ok(k3html.includes("tidak memproses pembayaran"));
+ const pop=await(await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(POP)),env)).text();
+ assert.match(pop,/data-upload-program="Ahli K3 Umum" data-upload-count="4" hidden/);
+ assert.match(pop,/name="k3Gender" data-required="1" disabled/);
+ const invalid=form(K3_UMUM);invalid.delete("k3Gender");assert.throws(()=>identity(invalid,normalized),/Jenis kelamin/);
+ invalid.set("k3Gender","Laki-laki");invalid.set("k3Education","SLTA");assert.throws(()=>identity(invalid,normalized),/Pendidikan terakhir/);
+ const cross=form(POP);cross.set("k3Gender","Laki-laki");assert.throws(()=>identity(cross,normalized),/tidak berlaku/);
+ const user={role:"super_admin",email:"owner@example.test"},url=new URL(origin+"/admin/registration-editor/k3-fields");
+ const preview=await registrationEditor(new Request(url),env,url,user,()=>new Response("preview"));assert.match(await preview.text(),/Kolom khusus Ahli K3 Umum/);
+ const body={revision:"7",operation:"preview",rowCount:String(normalized.k3Fields.length)};
+ for(const [index,field] of normalized.k3Fields.entries()){const prefix="row"+index+"_";for(const [key,val] of Object.entries(field))body[prefix+key]=key==="options"?val.join("\n"):key==="required"?val?"1":"":String(val)}
+ body.row0_label="Jenis kelamin peserta";
+ const edit=(operation)=>registrationEditor(new Request(url,{method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({...body,operation})}),env,url,user,(c,rev,program)=>Response.json({label:c.k3Fields[0].label,rev,program}));
+ const p=await edit("preview");assert.equal(p.status,200);assert.deepEqual(await p.json(),{label:"Jenis kelamin peserta",rev:7,program:K3_UMUM});assert.equal((await loadContent(env.DB)).revision,7);
+ const save=await edit("publish");assert.equal(save.status,303,await save.clone().text());const state=await loadContent(env.DB);assert.equal(state.published.k3Fields[0].label,"Jenis kelamin peserta");assert.deepEqual(state.published.programs.filter(p=>p.id!==K3_UMUM),without);
+ const old=globalThis.fetch;globalThis.fetch=async()=>Response.json({success:true,hostname:env.PUBLIC_HOST,action:"registration"});
+ try{
+  db.exec("UPDATE registration_guard SET manual_pause=0");
+  const data=form(K3_UMUM);data.set("contentRevision","8");data.set("k3PICPhone","08123456789");data.set("k3Deposit","250000");
+  const submitted=await worker.fetch(request(data),env);assert.equal(submitted.status,201,await submitted.clone().text());
+  const ref=(await submitted.json()).reference,extra=db.prepare("SELECT field_id,label,value FROM registration_extra_values WHERE registration_id=?").all(ref);
+  assert.ok(extra.some(x=>x.field_id==="k3Gender"&&x.label==="Jenis kelamin peserta"));assert.ok(extra.some(x=>x.field_id==="k3Deposit"&&x.value==="250000"));
+  assert.equal(objects.size,4);
+ }finally{globalThis.fetch=old;db.close()}
 });

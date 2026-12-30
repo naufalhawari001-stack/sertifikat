@@ -3,9 +3,9 @@ import {exampleTypes} from "./guide.mjs";
 import {esc} from "./validation.mjs";
 import {adminShell} from "../cms/shell.mjs";
 import {has} from "../cms/rbac.mjs";
-import {loadContent,validateContent,coreLabels,pageDefaults,exampleRef,parseExampleRef,exampleKinds} from "./content.mjs";
+import {loadContent,validateContent,coreLabels,pageDefaults,exampleRef,parseExampleRef,exampleKinds,k3Groups} from "./content.mjs";
 const base="/admin/registration-editor";
-const nav=[["page","Edit halaman pendaftaran"],["programs","Kelola program & persyaratan"],["examples","Contoh dokumen default"],["fields","Kolom formulir"],["email","Pengaturan email & notifikasi"]];
+const nav=[["page","Edit halaman pendaftaran"],["programs","Kelola program & persyaratan"],["examples","Contoh dokumen default"],["fields","Kolom formulir"],["k3-fields","Kolom Ahli K3 Umum"],["email","Pengaturan email & notifikasi"]];
 const flags=(name,label,checked)=>'<label class="check"><input type="checkbox" name="'+name+'" value="1" '+(checked?"checked":"")+'> '+esc(label)+'</label>';
 const input=(name,label,value,type="text",max=200)=>'<label>'+esc(label)+'<input type="'+type+'" name="'+name+'" value="'+esc(value)+'" maxlength="'+max+'" required></label>';
 const area=(name,label,value,max=600)=>'<label>'+esc(label)+'<textarea name="'+name+'" rows="4" maxlength="'+max+'">'+esc(value)+'</textarea></label>';
@@ -81,6 +81,7 @@ const exampleScript=String.raw`(()=>{
 })();`;
 const docRow=d=>'<div class="item">'+hidden("id",d?.id||"")+'<div class="edit-grid">'+input("label","Nama dokumen",d?.label||"","text",200)+select("group","Kelompok",[["basic","Dokumen dasar"],["evidence","Portofolio"]],d?.group||"basic")+select("format","Format berkas",[["document","PDF, JPG, PNG"],["image","JPG, PNG"]],d?.format||"document")+select("exampleType","Jenis contoh visual",exampleTypes,d?.exampleType||"auto")+'</div>'+area("guidance","Petunjuk unggahan (opsional, kosongkan untuk panduan otomatis)",d?.guidance||"",500)+exampleEditor(d)+flags("required","Wajib diunggah",d?.required!==false)+flags("companyOnly","Hanya utusan perusahaan",!!d?.companyOnly)+'<button type="button" class="ss-danger" data-remove>Hapus dokumen</button></div>';
 const extraRow=f=>'<div class="item">'+hidden("id",f?.id||"")+'<div class="edit-grid">'+input("label","Label kolom",f?.label||"","text",100)+select("type","Jenis",[["text","Jawaban singkat"],["textarea","Paragraf"],["number","Angka"],["date","Tanggal"],["select","Pilihan"]],f?.type||"text")+'</div>'+area("options","Pilihan (satu per baris, khusus jenis Pilihan)",f?.options?.join("\n")||"",1800)+flags("required","Wajib diisi",!!f?.required)+'<button type="button" class="ss-danger" data-remove>Hapus kolom</button></div>';
+const k3Row=f=>'<div class="item">'+hidden("id",f?.id||"")+'<div class="edit-grid">'+input("label","Label kolom",f?.label||"","text",100)+select("group","Bagian formulir",k3Groups,f?.group||"personal")+select("type","Jenis",[["text","Jawaban singkat"],["textarea","Paragraf"],["number","Angka"],["date","Tanggal"],["select","Pilihan"],["tel","Nomor HP"]],f?.type||"text")+'</div>'+area("options","Pilihan (satu per baris)",f?.options?.join("\n")||"",1800)+flags("required","Wajib diisi",!!f?.required)+'<button type="button" class="ss-danger" data-remove>Hapus kolom</button></div>';
 const keyRows=markup=>markup.replace(/ name="([^"]+)"/g,' data-key="$1"');
 function rowsMarkup(items,row,add){return hidden("rowCount",items.length)+'<div data-rows>'+items.map((item,i)=>keyRows(row(item)).replace(/data-key="([^"]+)"/g,'data-key="$1" name="row'+i+'_$1"')).join("")+'</div><template data-row>'+keyRows(row(null))+'</template><button type="button" class="ss-secondary" data-add>'+esc(add)+'</button>'}
 function links(tab){return '<div class="reg-tabs">'+nav.map(([id,label])=>'<a '+(id===tab?'aria-current="page" ':'')+'href="'+base+'/'+id+'">'+esc(label)+'</a>').join("")+'</div>'}
@@ -103,7 +104,7 @@ const liveScript=String.raw`
 `;
 function show(tab,state,user,url,message="",status=200){
  const c=state.draft,p=c.page,route=base+"/"+tab,can=has(user,"registration.write"),program=url.searchParams.get("program"),selected=c.programs.find(x=>x.id===program),isNew=program==="new",title=nav.find(([id])=>id===tab)?.[1]||"Pendaftaran";
- const previewHref=base+"/preview"+(selected?"?program="+encodeURIComponent(selected.id):"");
+ const previewHref=base+"/preview"+(tab==="k3-fields"?"?program="+encodeURIComponent("Ahli K3 Umum"):selected?"?program="+encodeURIComponent(selected.id):"");
  let fields="",script="";
  if(tab==="page")fields='<section><h2>Isi & tampilan</h2>'+input("brand","Nama penyelenggara",p.brand)+input("title","Judul halaman",p.title)+area("intro","Deskripsi pembuka",p.intro,500)+input("button","Tulisan tombol kirim",p.button)+area("consent","Pernyataan persetujuan peserta",p.consent)+
  '<div class="edit-grid">'+input("headerColor","Warna panel judul pendaftaran",p.headerColor,"color")+input("accentColor","Warna tombol",p.accentColor,"color")+input("background","Warna latar",p.background,"color")+'</div></section>';
@@ -118,11 +119,12 @@ function show(tab,state,user,url,message="",status=200){
   fields='<section><h2>Gambar contoh default per jenis dokumen</h2><p>Pilih satu contoh untuk setiap jenis dokumen. Semua program yang tidak memiliki gambar khusus akan menggunakannya. Gambar khusus program tetap memiliki prioritas.</p><div data-rows>'+exampleTypes.filter(([type])=>type!=="auto").map(([type,label],i)=>'<div class="item"><h2>'+esc(label)+'</h2>'+keyRows(exampleEditor({exampleImage:c.exampleDefaults?.[type]},true)).replace(/data-key="([^"]+)"/g,'data-key="$1" name="row'+i+'_$1"')+'</div>').join("")+'</div></section>';script=exampleScript;
  }
  if(tab==="fields"){fields='<section><h2>Label identitas standar</h2><p>Kolom pokok identitas dan pemeriksaan keamanan tetap wajib untuk validitas pendaftaran.</p><div class="edit-grid">'+Object.entries(coreLabels).map(([k,label])=>input(k,label,c.labels[k],"text",90)).join("")+'</div></section><section><h2>Kolom tambahan</h2>'+rowsMarkup(c.extra,extraRow,"+ Tambah kolom")+'</section>';script=rowScript}
+ if(tab==="k3-fields"){fields='<section><h2>Kolom khusus Ahli K3 Umum</h2><p>Atur data pribadi, pendidikan, pekerjaan dan pelatihan. Kolom ini hanya berlaku untuk Ahli K3 Umum. Dokumen, contoh file, dan persyaratan tetap dikelola pada menu Program &amp; persyaratan.</p>'+rowsMarkup(c.k3Fields,k3Row,"+ Tambah kolom K3")+'</section>';script=rowScript}
  if(tab==="email")fields='<section><h2>Email notifikasi admin</h2>'+input("adminEmail","Email penerima (harus terverifikasi di Cloudflare)",c.mail.adminEmail,"email",254)+flags("adminEnabled","Kirim notifikasi saat ada pendaftar",c.mail.adminEnabled)+flags("participantEnabled","Kirim email konfirmasi peserta (jika relay Gmail telah aktif)",c.mail.participantEnabled)+'<p class="muted">Pengaturan tidak mengubah email forwarding domain. Pengiriman peserta menggunakan relay yang dikonfigurasi pengelola. Alamat baru harus diverifikasi sebelum digunakan.</p></section>';
  const editable=tab!=="programs"||selected||isNew;
  const visual=Boolean(can&&editable&&tab!=="email");
- const previewProgram=selected?.id||c.programs.find(p=>p.active)?.id||"";
- const previewPanel=visual?'<aside class="reg-preview"><div class="reg-preview-head"><h2>Pratinjau langsung</h2>'+((tab==="programs")?"":'<label>Program yang ditampilkan<select id="reg-preview-program">'+c.programs.filter(x=>x.active).map(x=>'<option value="'+esc(x.id)+'"'+(x.id===previewProgram?" selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>')+'<div class="reg-preview-devices"><button type="button" class="ss-secondary" data-reg-device="desktop" aria-pressed="true">Desktop</button><button type="button" class="ss-secondary" data-reg-device="phone" aria-pressed="false">Ponsel</button></div><p id="reg-live-status" class="reg-preview-status" role="status">Memuat pratinjau…</p></div><div class="reg-preview-stage"><iframe id="reg-live-preview" title="Pratinjau formulir pendaftaran" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe></div></aside>':"";
+ const previewProgram=tab==="k3-fields"?"Ahli K3 Umum":selected?.id||c.programs.find(p=>p.active)?.id||"";
+ const previewPanel=visual?'<aside class="reg-preview"><div class="reg-preview-head"><h2>Pratinjau langsung</h2>'+((tab==="programs"||tab==="k3-fields")?"":'<label>Program yang ditampilkan<select id="reg-preview-program">'+c.programs.filter(x=>x.active).map(x=>'<option value="'+esc(x.id)+'"'+(x.id===previewProgram?" selected":"")+'>'+esc(x.name)+'</option>').join("")+'</select></label>')+'<div class="reg-preview-devices"><button type="button" class="ss-secondary" data-reg-device="desktop" aria-pressed="true">Desktop</button><button type="button" class="ss-secondary" data-reg-device="phone" aria-pressed="false">Ponsel</button></div><p id="reg-live-status" class="reg-preview-status" role="status">Memuat pratinjau…</p></div><div class="reg-preview-stage"><iframe id="reg-live-preview" title="Pratinjau formulir pendaftaran" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe></div></aside>':"";
  const actions=can&&editable?'<div class="edit-actions"><button name="operation" value="save">Simpan draf</button><button name="operation" value="publish" type="submit">Simpan & publikasikan semua draf</button><a class="btn ss-secondary" href="'+previewHref+'" target="_blank" rel="noopener">Pratinjau draf tersimpan</a></div>':"";
  const statusText=state.revision===state.publishedRevision?"Tidak ada draf yang belum diterbitkan.":"Ada perubahan draf yang belum diterbitkan.";
  const publish=can&&state.revision!==state.publishedRevision?'<form action="'+base+'/publish-all" method="post">'+hidden("revision",state.revision)+'<button>Publikasikan semua draf tersimpan</button></form>':"";
@@ -130,11 +132,11 @@ function show(tab,state,user,url,message="",status=200){
  return adminShell(body,{title,active:"registration-"+tab,css:css+libraryCSS+liveCSS,script:script+(visual?liveScript:''),preview:visual,status});
 }
 function readRows(form,type,previous=[]){
- const n=Number(form.get("rowCount"));if(!Number.isInteger(n)||n<0||n>(type==="doc"?24:12))throw Error("Jumlah kolom melebihi batas.");
+ const n=Number(form.get("rowCount"));if(!Number.isInteger(n)||n<0||n>(type==="doc"||type==="k3"?24:12))throw Error("Jumlah kolom melebihi batas.");
  return Array.from({length:n},(_,i)=>{const key="row"+i+"_",g=k=>String(form.get(key+k)||""),b=k=>form.get(key+k)==="1";
  const before=previous.find(d=>d.id===g("id"))?.exampleImage||"",ref=form.has(key+"exampleImage")?g("exampleImage"):before;
  if(type==="doc"&&ref!==before&&parseExampleRef(ref)?.source==="legacy"&&g("exampleConfirmed")!=="yes")throw Error("Konfirmasi bahwa gambar arsip aman dipublikasikan diperlukan.");
- return type==="doc"?{id:g("id")||randomId("doc"),label:g("label"),group:g("group"),format:g("format"),exampleType:g("exampleType")||"auto",guidance:g("guidance"),exampleImage:ref,required:b("required"),companyOnly:b("companyOnly")}:{id:g("id")||randomId("extra"),label:g("label"),type:g("type"),options:g("options").split(/\r?\n/).map(x=>x.trim()).filter(Boolean),required:b("required")};});
+ return type==="doc"?{id:g("id")||randomId("doc"),label:g("label"),group:g("group"),format:g("format"),exampleType:g("exampleType")||"auto",guidance:g("guidance"),exampleImage:ref,required:b("required"),companyOnly:b("companyOnly")}:{id:g("id")||randomId(type==="k3"?"k3":"extra"),...(type==="k3"?{group:g("group")} : {}),label:g("label"),type:g("type"),options:g("options").split(/\r?\n/).map(x=>x.trim()).filter(Boolean),required:b("required")};});
 }
 export async function registrationEditor(request,env,url,user,renderPreview){
  const tab=url.pathname.slice(base.length+1),state=await loadContent(env.DB);
@@ -159,6 +161,7 @@ export async function registrationEditor(request,env,url,user,renderPreview){
    }
   }
   if(tab==="fields"){for(const key of Object.keys(coreLabels))c.labels[key]=g(key);c.extra=readRows(form,"extra")}
+  if(tab==="k3-fields"){c.k3Fields=readRows(form,"k3");selected="Ahli K3 Umum";}
   if(tab==="email")c.mail={adminEmail:g("adminEmail"),adminEnabled:b("adminEnabled"),participantEnabled:b("participantEnabled")};
   if(tab==="programs"){
    const id=g("programId"),i=c.programs.findIndex(p=>p.id===id);
@@ -168,7 +171,7 @@ export async function registrationEditor(request,env,url,user,renderPreview){
   }
   const validated=validateContent(c);await verifyExampleReferences(env,validated,state.draft,user);
   if(g("operation")==="preview"){
-   if(!["page","fields","programs","examples"].includes(tab))return new Response("Pratinjau tidak tersedia.",{status:400});
+   if(!["page","fields","programs","examples","k3-fields"].includes(tab))return new Response("Pratinjau tidak tersedia.",{status:400});
    const requested=selected||g("previewProgram"),program=validated.programs.find(x=>x.id===requested&&x.active)?.id||validated.programs.find(x=>x.active)?.id||"";
    return renderPreview(validated,state.revision,program);
   }
