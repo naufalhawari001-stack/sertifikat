@@ -63,7 +63,7 @@ await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 origin="http://127.0.0.1:"+server.address().port;
 let browser;
 try{
- browser=await chromium.launch({channel:"chrome",headless:true});
+ browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:"chrome"}),headless:true});
  const page=await browser.newPage({viewport:{width:1600,height:1000}});
  page.setDefaultTimeout(20000);
  page.setDefaultNavigationTimeout(30000);
@@ -463,7 +463,9 @@ try{
  const sidebar=page.locator("[data-cms-sidebar]");
  const allLinks=await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href")));
  for(const name of ["Dashboard","Artikel & berita","Halaman & Site Builder","Pustaka media","Menu & navigasi","Desain & pengaturan","Footer","Statistik","Arsip migrasi","Artikel & berita"]){
-  await sidebar.getByRole("link",{name,exact:true}).click();
+  const target=sidebar.getByRole("link",{name,exact:true,includeHidden:true}),group=target.locator("xpath=ancestor::details");
+  if(await group.count()&&!(await group.evaluate(el=>el.open)))await group.locator("summary").click();
+  await target.click();
   await sidebar.waitFor();
   await sidebar.locator('[aria-current="page"]').getByText(name,{exact:true}).waitFor();
   assert.deepEqual(await sidebar.locator("a").evaluateAll(links=>links.map(a=>a.getAttribute("href"))),allLinks);

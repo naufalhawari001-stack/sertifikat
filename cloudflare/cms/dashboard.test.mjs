@@ -44,7 +44,7 @@ test("registration dashboard uses the separate binding, filters unfinished submi
   const env={...f.env,DB:{prepare}},url=new URL("https://cms.test/admin/cms");
   const get=async(permissions)=>await (await cmsAdmin(new Request(url),{...env,CMS_CURRENT_USER:{role:"editor",permissions:new Set(permissions)}},"test@example.test",url)).text();
   let html=await get(["dashboard.read","registration.read"]),main=html.match(/<main[\s\S]+?<\/main>/)[0];
-  assert.match(main,/<b>6<\/b><span>Total pendaftar/);assert.match(main,/<b>2<\/b><span>Pendaftar baru/);
+  assert.match(main,/<b>6<\/b><span>Total pendaftar/);assert.match(main,/<b>2<\/b><span>Pendaftar baru/);assert.match(main,/<b>2<\/b><span>Sedang diperiksa/);assert.match(main,/<b>1<\/b><span>Perlu perbaikan/);assert.match(main,/<b>1<\/b><span>Terverifikasi/);assert.match(main,/href="\/admin\/registration-editor\/email"/);
   assert.match(main,/Pendaftaran terbaru/);assert.match(main,/href="\/admin\/registration-data">Lihat semua pendaftar/);
   assert.match(main,/Program &lt;fixture 5&gt;/);assert.match(main,/Peserta &lt;uji 5&gt;/);assert.match(main,/href="\/admin\/registrations\/ref-5"/);assert.equal((main.match(/href="\/admin\/registrations\/ref-/g)||[]).length,5);
   assert.doesNotMatch(main,/PRIVATE-|fixture [0678]&gt;|uji [0678]&gt;/);assert.ok(main.indexOf("fixture 5&gt;")<main.indexOf("fixture 1&gt;"));
