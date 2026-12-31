@@ -733,3 +733,49 @@ test("standard multipart Turnstile path, failed verification, and receipt recove
   for(const script of scripts)assert.doesNotThrow(()=>new Function(script[1]));
  }finally{globalThis.fetch=original;db.close();}
 });
+
+test("AK3U blank templates have scoped previews and exact downloadable PDF bytes without participant data access",async()=>{
+ const {env,db}=envFixture();
+ const {templateAssets}=await import("./ak3u-template-assets.mjs");
+ const base=origin+"/registration-template/ak3u/v1/";
+ const healthBefore=await (await worker.fetch(new Request(origin+"/health"),env)).json();
+ const page=await (await worker.fetch(new Request(origin+"/pendaftaran?program="+encodeURIComponent(K3_UMUM)),env)).text();
+ assert.equal((page.match(/data-ak3u-template="/g)||[]).length,4);
+ const k3Start=page.indexOf('data-upload-program="Ahli K3 Umum"'),k3End=page.indexOf('data-upload-program="Petugas P3K"',k3Start);
+ const k3=page.slice(k3Start,k3End);
+ for(const name of ["cv","paktaIntegritas","suratKerja"]){
+  const field=k3.slice(k3.lastIndexOf('<div class="upload-field"',k3.indexOf('name="'+name+'"')),k3.indexOf('data-ak3u-template="'+name+'"')+100);
+  assert.ok(field.includes('name="'+name+'"'));assert.ok(field.includes('data-ak3u-template="'+name+'"'));
+ }
+ assert.match(k3,/name="cv" data-required="1"/);
+ assert.match(k3,/name="paktaIntegritas" data-required="0"/);
+ assert.match(k3,/name="suratKerja" data-required="0"/);
+ assert.doesNotMatch(page,/name="suratSehat"/);
+ assert.match(page,/Surat keterangan sehat disediakan penyelenggara/);
+ assert.doesNotMatch(page.slice(k3End),/data-ak3u-template=/);
+ const noDataEnv={PUBLIC_HOST:new URL(origin).hostname};
+ for(const asset of Object.values(templateAssets)){
+  for(const ext of ["pdf","webp"]){
+   const url=base+asset.slug+"."+ext,expected=asset[ext];
+   const res=await worker.fetch(new Request(url),noDataEnv);
+   assert.equal(res.status,200);assert.equal(res.headers.get("Content-Type"),ext==="pdf"?"application/pdf":"image/webp");
+   assert.equal(res.headers.get("Content-Length"),String(expected.bytes));
+   assert.equal(res.headers.get("X-Content-Type-Options"),"nosniff");
+   const bytes=await res.arrayBuffer();
+   const hash=Buffer.from(await crypto.subtle.digest("SHA-256",bytes)).toString("hex");
+   assert.equal(hash,expected.sha256);
+   assert.equal(bytes.byteLength,expected.bytes);
+   assert.ok(page.includes('/registration-template/ak3u/v1/'+asset.slug+'.'+ext));
+   if(ext==="pdf"){assert.match(res.headers.get("Content-Disposition"),/^attachment;/);assert.equal(Buffer.from(bytes).subarray(0,5).toString(),"%PDF-");}
+   else assert.equal(Buffer.from(bytes).subarray(8,12).toString(),"WEBP");
+   const head=await worker.fetch(new Request(url,{method:"HEAD"}),noDataEnv);
+   assert.equal(head.status,200);assert.equal(head.headers.get("Content-Length"),String(expected.bytes));assert.equal((await head.arrayBuffer()).byteLength,0);
+  }
+ }
+ assert.equal((await worker.fetch(new Request(base+"not-approved.pdf"),noDataEnv)).status,404);
+ assert.equal((await worker.fetch(new Request(base+"cv.pdf",{method:"POST"}),noDataEnv)).status,405);
+ assert.equal((await worker.fetch(new Request("https://other.test/registration-template/ak3u/v1/cv.pdf"),noDataEnv)).status,403);
+ assert.deepEqual(await (await worker.fetch(new Request(origin+"/health"),env)).json(),healthBefore);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM registrations").get().n,0);
+ db.close();
+});

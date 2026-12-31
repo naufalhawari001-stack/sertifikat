@@ -1,5 +1,6 @@
 import {serveExample,exampleAdmin,exampleAdminBase} from "./example-media.mjs";
 import {documentExample,previewMarkup,guideCSS,previewJS} from "./guide.mjs";
+import {ak3uTemplate,ak3uTemplateCSS,serveAk3uTemplate} from "./ak3u-templates.mjs";
 import {loadRegistrationChrome,chromeCSS,marketingOrigin} from "./chrome.mjs";
 import {defaultContent,loadContent,getProgram,groups,k3Groups} from "./content.mjs";
 import {registrationEditor} from "./editor.mjs";
@@ -106,10 +107,10 @@ const css=`.registration-programs{display:grid;grid-template-columns:repeat(auto
 function html(title,body,script,turnstile,page,chrome){
   const nonce=crypto.randomUUID().replaceAll("-","");
   const external=turnstile?'<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>':"";
-  return new Response('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style nonce="'+nonce+'">'+css+guideCSS+chromeCSS+'body{background:'+page.background+'}.registration-hero{background:'+page.headerColor+'}main button:not(.preview-remove),main .button{background:'+page.accentColor+'}</style>'+external+'</head><body>'+chrome.header+'<section class="registration-hero"><div><p class="reg-brand">'+esc(page.brand)+'</p><h1>'+esc(title)+'</h1><p>'+esc(page.intro)+'</p></div></section><main>'+body+'</main>'+chrome.footer+(script?'<script nonce="'+nonce+'">'+script+'</script>':"")+'</body></html>',{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"' 'unsafe-inline'; script-src 'nonce-"+nonce+"'"+(turnstile?" https://challenges.cloudflare.com":"")+"; frame-src "+(turnstile?"https://challenges.cloudflare.com":"'none'")+"; connect-src 'self'"+(turnstile?" https://challenges.cloudflare.com":"")+"; img-src 'self' data: blob: "+marketingOrigin}});
+  return new Response('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style nonce="'+nonce+'">'+css+guideCSS+ak3uTemplateCSS+chromeCSS+'body{background:'+page.background+'}.registration-hero{background:'+page.headerColor+'}main button:not(.preview-remove),main .button{background:'+page.accentColor+'}</style>'+external+'</head><body>'+chrome.header+'<section class="registration-hero"><div><p class="reg-brand">'+esc(page.brand)+'</p><h1>'+esc(title)+'</h1><p>'+esc(page.intro)+'</p></div></section><main>'+body+'</main>'+chrome.footer+(script?'<script nonce="'+nonce+'">'+script+'</script>':"")+'</body></html>',{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"' 'unsafe-inline'; script-src 'nonce-"+nonce+"'"+(turnstile?" https://challenges.cloudflare.com":"")+"; frame-src "+(turnstile?"https://challenges.cloudflare.com":"'none'")+"; connect-src 'self'"+(turnstile?" https://challenges.cloudflare.com":"")+"; img-src 'self' data: blob: "+marketingOrigin}});
 }
-function fields(docs,active,preview,defaults){
- return docs.map(d=>'<div class="upload-field"'+(d.companyOnly?' data-company-only hidden':'')+'><label><span>'+esc(d.label)+(d.required===false?' (opsional)':'')+'</span><input type="file" name="'+esc(d.id)+'" data-required="'+(d.required!==false?'1':'0')+'" '+(active&&!d.companyOnly?(d.required!==false?'required':''):'disabled')+' accept="'+(d.format==="image"?"image/jpeg,image/png":"application/pdf,image/jpeg,image/png")+'"><small class="muted">'+(d.format==="image"?"JPG atau PNG":"PDF, JPG, atau PNG")+' · Maks. 3 MB</small></label>'+documentExample(d,preview,defaults)+previewMarkup+'</div>').join("");
+function fields(docs,active,preview,defaults,ak3u=false){
+ return docs.map(d=>{const format=ak3u?ak3uTemplate(d.id):'';return '<div class="upload-field"'+(d.companyOnly?' data-company-only hidden':'')+'><label><span>'+esc(d.label)+(d.required===false?' (opsional)':'')+'</span><input type="file" name="'+esc(d.id)+'" data-required="'+(d.required!==false?'1':'0')+'" '+(active&&!d.companyOnly?(d.required!==false?'required':''):'disabled')+' accept="'+(d.format==="image"?"image/jpeg,image/png":"application/pdf,image/jpeg,image/png")+'"><small class="muted">'+(d.format==="image"?"JPG atau PNG":"PDF, JPG, atau PNG")+' · Maks. 3 MB</small></label>'+(format?(format+(d.exampleImage?documentExample(d,preview,defaults):'')):documentExample(d,preview,defaults))+previewMarkup+'</div>'}).join("");
 }
 function fieldMarkup(f,enabled=true){
  const attrs=' name="'+esc(f.id)+'" data-required="'+(f.required?'1':'0')+'" '+(enabled?(f.required?'required':''):'disabled')+' maxlength="500"'+(f.type==="tel"?' pattern="\\+?[0-9]{8,15}"':f.id==="k3Deposit"?' min="0" step="1" max="999999999999"':'');
@@ -122,7 +123,7 @@ function k3Sections(p,content,active,preview){
   const docs=p.documents.filter(d=>k3DocGroup(d)===id),extra=selections.filter(f=>f.group===id);
   const notice=id==="education"?'<p class="muted">Pendidikan minimal D3. Surat keterangan sehat disediakan penyelenggara; pakta integritas opsional dan ditandatangani pada hari pertama pelatihan.</p>':id==="work"?'<p class="muted">Boleh dilewati bagi peserta yang belum bekerja. Unggah surat keterangan kerja hanya jika tersedia.</p>':id==="training"?'<p class="muted">Program: '+esc(p.name)+'. Lokasi, tanggal, biaya dan uang muka dikonfirmasi oleh admin. Formulir ini tidak memproses pembayaran.</p>':'';
 
-  return '<section class="card"><h2>'+esc(title)+'</h2>'+notice+'<div class="grid">'+extra.map(f=>fieldMarkup(f,active)).join("")+fields(docs,active,preview,content.exampleDefaults)+'</div></section>';
+  return '<section class="card"><h2>'+esc(title)+'</h2>'+notice+'<div class="grid">'+extra.map(f=>fieldMarkup(f,active)).join("")+fields(docs,active,preview,content.exampleDefaults,true)+'</div></section>';
  }).join("");
 }
 function uploadPanels(selected,content,preview){
@@ -141,6 +142,7 @@ function requirementPanels(selected,content){
    (p.alternative?'<p class="notice">Penuhi salah satu jalur persyaratan berikut:</p>':'')+
    (p.eligibility.length?'<h3>Persyaratan dasar</h3><ol>'+list(p.eligibility)+'</ol>':'')+
    (basic.length?'<h3>Dokumen dasar</h3><ul>'+list(basic.map(d=>d.label+(d.required===false?' (opsional)':'')))+'</ul>':'')+
+   (p.id===K3_UMUM?ak3uTemplate('suratSehat'):'')+
    (evidence.length?'<h3>Bukti relevan (portofolio)</h3><ul class="portfolio-list">'+evidence.map((d,i)=>{const m=d.label.match(/^(BR-\d+)\s*[—–-]\s*(.+)$/);return '<li><strong>'+esc(m?.[1]||portfolioCode(i))+'</strong><span>'+esc(m?.[2]||d.label)+(d.required===false?' (opsional)':'')+'</span></li>'}).join("")+'</ul>':'')+
    (p.warning?'<p class="notice">'+esc(p.warning)+'</p>':'')+'</section>';
  }).join("");
@@ -277,6 +279,7 @@ export default {
         }
         return page;
       }
+      if(url.pathname.startsWith("/registration-template/ak3u/"))return serveAk3uTemplate(request,url);
       if(url.pathname.startsWith("/registration-example/"))return await serveExample(request,env,url);
       // A receipt contains only the status for an unguessable per-form UUID,
       // never names or contact details. It resolves a lost submission response
