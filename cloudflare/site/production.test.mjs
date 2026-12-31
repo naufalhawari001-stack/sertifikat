@@ -1,5 +1,9 @@
 import {DatabaseSync} from "node:sqlite";
-import {readFileSync} from "node:fs";
+import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {execFileSync} from "node:child_process";
 import test from "node:test";
 import {runInNewContext} from "node:vm";
 import {FOOTER_JS} from "./footer-stats.mjs";
@@ -85,3 +89,41 @@ test("footer stats occupy the existing fifth column and retain text-only counter
 });
 
 test("published registration landing receives public content only and staging remains closed",async()=>{for(const host of ["www.solusi-sertifikat.com","solusi-sertifikat-site.naufalhawari001.workers.dev"]){const r=await site.fetch(new Request("https://"+host+"/_ss/registration-content",{headers:{Cookie:"secret"}}),{REGISTRATION:{fetch:async(url,init)=>{assert.equal(new URL(url).pathname,"/registration-content");assert.deepEqual(init,{redirect:"manual"});return Response.json({page:{title:"Edited",private:"no"},programs:[{id:"custom",name:"New",open:true,private:"no",documents:[{label:"Document",private:"no"}]}],mail:{adminEmail:"private@test.com"}})}}});const data=await r.json();assert.equal(data.page.title,"Edited");assert.equal(data.programs[0].open,host.startsWith("www."));assert.doesNotMatch(JSON.stringify(data),/private/);}});
+
+
+test("production export caches immutable Next assets, only bounded static branding, and retains other asset policy",()=>{
+ const root=mkdtempSync(join(tmpdir(),"ss-cache-check-"));
+ try{
+  const out=join(root,"out");mkdirSync(out);
+  for(let i=0;i<14;i++){const dir=join(out,"page-"+i);mkdirSync(dir);writeFileSync(join(dir,"index.html"),"<html><head></head><body>original</body></html>")}
+  writeFileSync(join(out,"_headers"),"/*\n  X-Content-Type-Options: nosniff\n/migrated-media/*\n  Cache-Control: public, max-age=86400\n");
+  writeFileSync(join(out,"neo.png"),"fixture");
+  const script=fileURLToPath(new URL("../../scripts/production_export.py",import.meta.url));
+  execFileSync("python3",[script],{cwd:root});
+  const headers=readFileSync(join(out,"_headers"),"utf8");
+  assert.match(headers,/\/_next\/static\/\*\n  Cache-Control: public, max-age=31536000, immutable/);
+  assert.match(headers,/\/neo\.png\n  Cache-Control: public, max-age=300, must-revalidate/);
+  assert.match(headers,/\/migrated-media\/\*\n  Cache-Control: public, max-age=86400/);
+  assert.doesNotMatch(headers,/\/(?:_ss|cms-media|admin|api|pendaftaran)\/??\*?\n/);
+  execFileSync("python3",[script],{cwd:root});assert.equal(readFileSync(join(out,"_headers"),"utf8"),headers);
+ }finally{rmSync(root,{recursive:true,force:true})}
+});
+
+test("mutable HTML and published content remain fresh across fixture updates and registration remains no-store",async()=>{
+ let current="first";
+ const CMS_DB={prepare(sql){return {bind(){return {all:async()=>({results:[]})}},first:async()=>sql.includes("key='site'")?{published_json:JSON.stringify({brand:current})}:null,all:async()=>({results:[]})}}};
+ const ASSETS={fetch:()=>new Response("<html><head></head><body>"+current+"</body></html>",{headers:{"Content-Type":"text/html","Cache-Control":"public, max-age=300"}})};
+ const url="https://www.solusi-sertifikat.com";
+ for(const value of ["first","updated"]){
+  current=value;
+  const html=await site.fetch(new Request(url+"/"),{ASSETS,CMS_DB});
+  assert.equal(html.headers.get("Cache-Control"),"public, max-age=0, must-revalidate");
+  assert.match(await html.text(),new RegExp(value));
+  const design=await site.fetch(new Request(url+"/_ss/design"),{CMS_DB});
+  assert.equal((await design.json()).site.brand,value);
+  assert.equal(design.headers.get("Cache-Control"),"public, max-age=30");
+ }
+ const secure=await site.fetch(new Request(url+"/_ss/registration-status"),{REGISTRATION:{fetch:()=>Response.json({ok:true,registrationOpen:true,programs:{"Ahli K3 Umum":true}})}});
+ assert.equal(secure.headers.get("Cache-Control"),"no-store");
+ assert.equal((await site.fetch(new Request("https://solusi-sertifikat.com/neo.png"),{ASSETS})).status,308);
+});
