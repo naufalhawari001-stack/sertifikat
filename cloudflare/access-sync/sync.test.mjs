@@ -10,7 +10,13 @@ function fixture({rows=[{email:owner,role:"super_admin",protected:1},{email:edit
   return {bind(...args){return{async run(){heartbeats.push(args)}}}};
  }}};
  const fetcher=async(url,options)=>{
-  const path=new URL(url).pathname;calls.push({path,method:options.method});
+  const target=new URL(url),path=target.pathname;
+  // Older Workers compatibility dates reject the "error" redirect mode
+  // before sending any request. Manual mode must be used and no redirect
+  // may be followed with the restricted Authorization header.
+  assert.equal(options.redirect,"manual");
+  assert.equal(target.origin,"https://api.cloudflare.com");
+  calls.push({path,method:options.method});
   let data;
   if(options.method==="PUT"){
    if(failWrite)return new Response("",{status:403});
@@ -47,3 +53,28 @@ test("API failure does not write a false success heartbeat",async()=>{
  const f=fixture({failWrite:true});await assert.rejects(()=>synchronize(f.env,f.fetcher));assert.equal(f.heartbeats.length,0);
 });
 test("cron worker has no public HTTP interface",async()=>{assert.equal(worker.fetch().status,404)});
+
+test("redirects are fail-closed without contacting an unverified token destination",async()=>{
+ for(const response of [
+  new Response(null,{status:302,headers:{Location:"https://unverified.example.test/collect"}}),
+  new Response(null,{status:307,headers:{Location:"https://unverified.example.test/collect"}}),
+  Object.defineProperty(Response.json({success:true,result:{}}),"redirected",{value:true})
+ ]){
+  const f=fixture(),calls=[];
+  await assert.rejects(()=>synchronize(f.env,async(url,options)=>{
+   calls.push(new URL(url).origin);assert.equal(options.redirect,"manual");return response;
+  }),/Access API redirect rejected/);
+  assert.deepEqual(calls,["https://api.cloudflare.com"]);assert.equal(f.writes.length,0);assert.equal(f.heartbeats.length,0);
+ }
+});
+test("transport and invalid API responses are sanitized and never create a success heartbeat",async()=>{
+ for(const [fetcher,message] of [
+  [async()=>{throw new TypeError("synthetic private payload");},/Access API unavailable \(transport\)/],
+  [async()=>{throw new DOMException("synthetic private payload","TimeoutError");},/Access API unavailable \(timeout\)/],
+  [async()=>new Response("synthetic private payload"),/Access API invalid response/]
+ ]){
+  const f=fixture();
+  await assert.rejects(()=>synchronize(f.env,fetcher),error=>message.test(error.message)&&!error.message.includes("synthetic private payload"));
+  assert.equal(f.writes.length,0);assert.equal(f.heartbeats.length,0);
+ }
+});

@@ -13,9 +13,17 @@ export async function synchronize(env,fetcher=fetch,now=Date.now()){
   let r;
   try{r=await fetcher("https://api.cloudflare.com/client/v4/accounts/"+ACCOUNT+path,{
     method,headers:{"Authorization":"Bearer "+env.ACCESS_TOKEN,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined,
-    redirect:"error",signal:AbortSignal.timeout(15000)})}catch{throw Error("Access API unavailable")}
+    // Compatibility date 2026-01-01 does not support redirect:"error".
+    // Manual redirects prevent the restricted bearer token from being sent
+    // to an unverified destination; reject redirects before reading a body.
+    redirect:"manual",signal:AbortSignal.timeout(15000)})}catch(error){
+     const kind=error?.name==="TimeoutError"||error?.name==="AbortError"?"timeout":error?.name==="TypeError"?"transport":"unknown";
+     throw Error("Access API unavailable ("+kind+")");
+  }
+  assert(!r.redirected&&!(r.status>=300&&r.status<400),"Access API redirect rejected");
   assert(r.ok,"Access API rejected request ("+r.status+")");
-  const data=await r.json();assert(data.success===true,"Access API returned failure");return data.result;
+  let data;try{data=await r.json()}catch{throw Error("Access API invalid response")}
+  assert(data?.success===true,"Access API returned failure");return data.result;
  };
  const app=await api(PATH);
  assert(app.name==="Solusi Sertifikat Admin CMS"&&app.domain===DOMAIN,"Unexpected Access application");
